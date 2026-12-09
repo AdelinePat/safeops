@@ -1,0 +1,46 @@
+rules:
+  - id: flask-debug-mode-enabled
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The application is started with debug=True. The Werkzeug interactive debugger
+      allows arbitrary code execution from the browser and leaks stack traces.
+      Read the debug flag from the environment and keep it off outside development.
+    metadata:
+      cwe: "CWE-489: Active Debug Code"
+      owasp: "API8:2023 - Security Misconfiguration"
+    # matches Flask apps AND Connexion apps (the community rule only covers Flask)
+    pattern: $APP.run(..., debug=True, ...)
+
+  - id: server-binds-all-interfaces
+    languages: [python]
+    severity: WARNING
+    message: >-
+      The server listens on 0.0.0.0, i.e. on every network interface. Combined with
+      debug mode this exposes the debugger to the whole network. Bind to 127.0.0.1
+      for local runs and let the container/reverse proxy handle exposure.
+    metadata:
+      cwe: "CWE-1327: Binding to an Unrestricted IP Address"
+      owasp: "API8:2023 - Security Misconfiguration"
+    pattern: $APP.run(..., host="0.0.0.0", ...)
+
+  - id: debug-handler-exposed
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Function '$F' looks like a debug handler inside the API layer. Debug endpoints
+      usually bypass authorization and dump internal data. Remove it or restrict it
+      to a non-production build.
+    metadata:
+      cwe: "CWE-489: Active Debug Code"
+      owasp: "API9:2023 - Improper Inventory Management"
+    paths:
+      include:
+        - "api_views/"
+    patterns:
+      - pattern: |
+          def $F(...):
+            ...
+      - metavariable-regex:
+          metavariable: $F
+          regex: (?i).*debug.*

@@ -1,0 +1,22 @@
+rules:
+  - id: bola-object-lookup-without-owner-check
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Possible BOLA (OWASP API1:2023). This authenticated endpoint loads an object using
+      only a client-supplied identifier and never filters by the authenticated identity
+      ($RESP['sub']). Any logged-in user can read or modify objects owned by others.
+      Filter on the owner, e.g. filter_by(user=current_user, ...) or username=$RESP['sub'].
+    metadata:
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+      owasp: "API1:2023 - Broken Object Level Authorization"
+      confidence: MEDIUM
+    patterns:
+      - pattern-inside: |
+          def $FUNC(..., $ID, ...):
+            ...
+            $RESP = token_validator(...)
+            ...
+      - pattern: $MODEL.query.filter_by(..., $FIELD=<... $ID ...>, ...)
+      - pattern-not: $MODEL.query.filter_by(..., user=$U, ...)
+      - pattern-not: $MODEL.query.filter_by(..., $F=$RESP['sub'], ...)

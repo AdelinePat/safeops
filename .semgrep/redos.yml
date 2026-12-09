@@ -1,0 +1,35 @@
+rules:
+  - id: redos-nested-quantifier
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Regular expression vulnerable to catastrophic backtracking. On a crafted input,
+      Python's backtracking engine can take exponential time (ReDoS, CWE-1333).
+      Simplify the pattern, cap the input length before matching, or use the
+      third-party 're2' / 'regex' module with a timeout.
+    metadata:
+      cwe: "CWE-1333: Inefficient Regular Expression Complexity"
+      owasp: "API4:2023 - Unrestricted Resource Consumption"
+      # Adapted from the official registry rule python.lang.security.audit.regex-dos,
+      # which only covers re.compile(...) then $A.method(...). VAmPI calls re.search()
+      # directly, so we reuse its Semgrep 'redos' analyzer on direct calls too.
+      references:
+        - https://github.com/semgrep/semgrep-rules/blob/develop/python/lang/security/audit/regex-dos.yaml
+    patterns:
+      - pattern-either:
+          - pattern: re.$FN("$REGEX", ...)
+          - pattern: |
+              $R = "$REGEX"
+              ...
+              re.$FN($R, ...)
+          - pattern: |
+              $A = re.compile("$REGEX", ...)
+              ...
+              $A.$FN(...)
+      - metavariable-regex:
+          metavariable: $FN
+          regex: ^(search|match|fullmatch|compile|findall|finditer|sub|subn|split)$
+      # Semgrep's built-in ReDoS analyzer (detects exponential backtracking)
+      - metavariable-analysis:
+          analyzer: redos
+          metavariable: $REGEX

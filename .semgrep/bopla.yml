@@ -1,0 +1,40 @@
+rules:
+  - id: bopla-mass-assignment-privileged-field
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Possible BOPLA / mass assignment (OWASP API3:2023). The privileged property
+      '$KEY' is read from the client request body, so a user can set it themselves
+      (e.g. register as admin). Ignore this field in the request and set it server-side only.
+    metadata:
+      cwe: "CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"
+      owasp: "API3:2023 - Broken Object Property Level Authorization"
+    patterns:
+      - pattern-inside: |
+          $DATA = request.get_json(...)
+          ...
+      - pattern-either:
+          - pattern: $DATA["$KEY"]
+          - pattern: $DATA.get("$KEY", ...)
+          - pattern: '"$KEY" in $DATA'
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^(admin|is_admin|role|roles|is_staff|is_superuser|permissions|balance)$
+
+  - id: bopla-sensitive-property-exposure
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Possible BOPLA / excessive data exposure (OWASP API3:2023). A serialized object
+      includes the sensitive property '$KEY'. Remove it from the API response.
+    metadata:
+      cwe: "CWE-213: Exposure of Sensitive Information Due to Incompatible Policies"
+      owasp: "API3:2023 - Broken Object Property Level Authorization"
+    patterns:
+      - pattern-inside: |
+          def $F(self, ...):
+            ...
+      - pattern: '{..., "$KEY": self.$ATTR, ...}'
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^(password|password_hash|secret|token|api_key)$

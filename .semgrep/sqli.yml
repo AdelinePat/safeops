@@ -1,0 +1,38 @@
+rules:
+  - id: sqlalchemy-raw-sql-string-formatting
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Raw SQL built with string formatting and passed to SQLAlchemy text()/execute().
+      User input may be injected into the query (SQL injection, CWE-89).
+      Use bound parameters instead, e.g.
+      db.session.execute(text("SELECT * FROM users WHERE username = :u"), {"u": username}).
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+      owasp: "A03:2021 - Injection"
+    patterns:
+      - pattern-either:
+          # f-string / % / .format / concatenation assigned then used
+          - pattern: |
+              $Q = f"..."
+              ...
+              $DB.execute(text($Q), ...)
+          - pattern: |
+              $Q = "..." % $X
+              ...
+              $DB.execute(text($Q), ...)
+          - pattern: |
+              $Q = "...".format(...)
+              ...
+              $DB.execute(text($Q), ...)
+          - pattern: |
+              $Q = "..." + $X
+              ...
+              $DB.execute(text($Q), ...)
+          # built inline
+          - pattern: $DB.execute(text(f"..."), ...)
+          - pattern: $DB.execute(text("..." % $X), ...)
+          - pattern: $DB.execute(text("...".format(...)), ...)
+          - pattern: $DB.execute(text("..." + $X), ...)
+          - pattern: $DB.execute(f"...", ...)
+          - pattern: $DB.execute("..." % $X, ...)

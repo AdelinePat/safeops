@@ -1,0 +1,76 @@
+rules:
+  - id: password-stored-in-plaintext
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A password is assigned to an object without being hashed. If the database leaks,
+      every password is readable. Hash it with a slow algorithm
+      (werkzeug.security.generate_password_hash, bcrypt, argon2).
+    metadata:
+      cwe: "CWE-256: Plaintext Storage of a Password"
+      owasp: "API2:2023 - Broken Authentication"
+    patterns:
+      - pattern: $OBJ.password = $VALUE
+      - pattern-not: $OBJ.password = generate_password_hash(...)
+      - pattern-not: $OBJ.password = bcrypt.hashpw(...)
+      - pattern-not: $OBJ.password = $HASHER.hash(...)
+
+  - id: password-compared-in-plaintext
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A password is compared with == / != against the stored value. This means passwords
+      are stored in clear text, and the comparison is not constant-time (timing attack).
+      Store a hash and verify it with check_password_hash / bcrypt.checkpw.
+    metadata:
+      cwe: "CWE-208: Observable Timing Discrepancy / CWE-256"
+      owasp: "API2:2023 - Broken Authentication"
+    pattern-either:
+      - pattern: $X == $USER.password
+      - pattern: $USER.password == $X
+      - pattern: $X != $USER.password
+      - pattern: $USER.password != $X
+
+  - id: user-enumeration-error-message
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Authentication error message reveals whether the username exists or whether only
+      the password is wrong. Attackers can enumerate valid accounts. Return a single
+      generic message such as "Username or Password Incorrect!".
+    metadata:
+      cwe: "CWE-204: Observable Response Discrepancy"
+      owasp: "API2:2023 - Broken Authentication"
+    patterns:
+      - pattern: error_message_helper("$MSG")
+      - metavariable-regex:
+          metavariable: $MSG
+          regex: (?i).*(does not exist|not correct for|password is (not )?(in)?correct|unknown user|no such user).*
+
+  - id: password-change-without-current-password
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Function '$F' changes a password without verifying the current one. A stolen
+      session/token is enough to take over the account permanently. Require and check
+      the old password before updating it.
+    metadata:
+      cwe: "CWE-620: Unverified Password Change"
+      owasp: "API2:2023 - Broken Authentication"
+    patterns:
+      - pattern-inside: |
+          def $F(...):
+            ...
+            $DATA = request.get_json(...)
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            $DATA.get("old_password")
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            $DATA.get("current_password")
+            ...
+      - pattern: $USER.password = $DATA.get("password")
