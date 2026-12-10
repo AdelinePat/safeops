@@ -73,6 +73,6 @@ pre-commit run --all-files
 
 ## First commit of the application code
 
-| Hook | File | Problem | Fix  |
-| ---- | ---- | ------- | ---- |
-| TODO | TODO | TODO    | TODO |
+| Hook | File                                | Problem                            | Fix                                                                                                                 |
+| ---- | ----------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| gitleaks-docker | openapi_specs/openapi3.yml line 193 | Real expired token used as example | Use a placeholder rather than enforcing a strict ignore rule in `.gitleaksignore` or unsafely excluding the entire file.|
