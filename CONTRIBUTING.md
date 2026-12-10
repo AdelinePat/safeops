@@ -105,7 +105,7 @@ Checklist before asking for a review:
   pre-commit install
   ```
 
-- Scan reports go in `reports/` and are named `trivy-YYYY-MM-DD.txt`.
+- Scan reports go in `reports/` and are named `trivy-YYYY-MM-DD_HH-MM.txt`.
 - The security mechanisms are documented in [SECURITY.md](SECURITY.md).
 
 Check that everything works:

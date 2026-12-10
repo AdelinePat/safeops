@@ -15,10 +15,10 @@ and bump it in a `chore/` PR so everyone scans with the same version.
 
 ## Trivy (vulnerabilities, misconfigurations, secrets)
 
-Output: `reports/trivy-YYYY-MM-DD.txt`, **committed** (deliverable).
+Output: `reports/trivy-YYYY-MM-DD_HH-MM.txt`, **committed** (deliverable).
 
 ```bash
-DATE=$(date +%F)
+DATE=$(date +%F_%H-%M)
 
 docker run --rm \
   -v "$PWD:/src" \
