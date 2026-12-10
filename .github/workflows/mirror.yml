@@ -14,36 +14,21 @@ jobs:
       contents: read
 
     steps:
-      - name: Checkout school repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - name: Clone entire school repository
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
+        run: |
+          git clone --mirror \
+            "https://x-access-token:${SOURCE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            source.git
 
-      - name: Check PAT availability
+      - name: Push entire repository to personal repository
         env:
           MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
         run: |
-          if [ -z "$MIRROR_TOKEN" ]; then
-            echo "ERROR: MIRROR_TOKEN is EMPTY"
-            exit 1
-          else
-            echo "SUCCESS: MIRROR_TOKEN is available"
-          fi
+          git -C source.git push --mirror \
+            "https://AdelinePat:${MIRROR_TOKEN}@github.com/AdelinePat/safeops.git"
 
-      - name: Verify PAT authentication
-        env:
-          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
-        run: |
-          curl -sS -o /dev/null \
-            -w "GitHub authentication HTTP status: %{http_code}\n" \
-            -H "Authorization: Bearer $MIRROR_TOKEN" \
-            https://api.github.com/user
-
-      - name: Mirror to personal repository
-        env:
-          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
-        run: |
-          git remote add mirror "https://AdelinePat:${MIRROR_TOKEN}@github.com/AdelinePat/safeops.git"
-          git push --mirror mirror
-          
+      - name: Cleanup
+        if: always()
+        run: rm -rf source.git
