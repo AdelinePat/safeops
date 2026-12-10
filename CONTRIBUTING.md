@@ -92,22 +92,98 @@ Checklist before asking for a review:
 - [ ] new Trivy report added if the change affects security findings
 - [ ] no secrets in the diff
 
-
-
 ## 5. Security rules
 
 - Never commit secrets (tokens, passwords, keys, `.env` files). Use environment variables.
-If a secret is committed, revoke it first, then clean it from history.
+  If a secret is committed, revoke it first, then clean it from history.
 - Install the pre-commit hooks once after cloning and never bypass them
-(`--no-verify` is forbidden):
+  (`--no-verify` is forbidden):
+
   ```bash
-  brew install pre-commit # On MacOS
-  sudo apt install pre-commit # On Linux
+  brew install pre-commit        # macOS
+  sudo apt install pre-commit    # Debian/Ubuntu
   pre-commit install
   ```
+
 - Scan reports go in `reports/` and are named `trivy-YYYY-MM-DD.txt`.
 - The security mechanisms are documented in [SECURITY.md](SECURITY.md).
 
+Check that everything works:
+
+```bash
+pre-commit run --all-files
+```
+
+### Secret scanning with Gitleaks
+
+By default, secrets are detected by Gitleaks running in a Docker container
+(`gitleaks-docker` hook). Nothing to install except Docker:
+
+- Docker must be **running** when you commit (Docker Desktop on macOS/Windows,
+  the daemon on Linux). Otherwise the hook fails with
+  `Cannot connect to the Docker daemon`: start Docker and commit again.
+- The first run pulls the image, so it needs network access and is slower.
+
+### Switching to a local Gitleaks
+
+If you prefer not to use Docker, there are two options. Edit the `gitleaks`
+block in `.pre-commit-config.yaml`.
+
+**Option A: let pre-commit build it (no install needed).** Change one line:
+
+```yaml
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks            # was: gitleaks-docker
+```
+
+The first run is slow (pre-commit downloads Go and builds Gitleaks), then it is cached.
+
+**Option B: use a Gitleaks binary installed on your machine.** Install it:
+
+```bash
+# macOS
+brew install gitleaks
+
+# Arch Linux
+sudo pacman -S gitleaks
+
+# Debian/Ubuntu
+# (not in the default apt repos on most versions, use the binary install below)
+
+# Any Linux: download the binary from the releases page
+VERSION=8.30.1
+ARCH=x64                       # use arm64 on ARM machines (check with: uname -m)
+curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_${ARCH}.tar.gz" -o gitleaks.tar.gz
+tar -xzf gitleaks.tar.gz gitleaks
+sudo mv gitleaks /usr/local/bin/
+rm gitleaks.tar.gz
+
+# Check the install (all systems)
+gitleaks version
+```
+
+Then replace the whole gitleaks block with a local hook:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: gitleaks-local
+        name: Detect hardcoded secrets (local gitleaks)
+        entry: gitleaks git --pre-commit --redact --staged --verbose
+        language: system
+        pass_filenames: false
+```
+
+With option B, the installed version is not pinned by the config, so
+make sure it is not older than the version used by the team (`v8.30.1`).
+
+Rules for any change to this block:
+
+- It is a team-wide change: make it in a `chore/` branch and a reviewed PR,
+  never as a local edit committed by accident.
+- Do not disable the hook with `SKIP=...` or `--no-verify`.
 
 
 ## 6. Branch protection

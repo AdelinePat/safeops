@@ -1,0 +1,35 @@
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0   # run `pre-commit autoupdate` to get the latest
+    hooks:
+      - id: no-commit-to-branch
+        args: [--branch, main]
+      
+      # Check format and file quality
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-json
+
+      # Check for any private key in repo (SSH, PEM)
+      - id: detect-private-key
+      
+      # Scans staged files for leftover conflict markers
+      - id: check-merge-conflict
+
+      # Refuses to commit files above a size limit (500 KB by default)
+      - id: check-added-large-files
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0  # same: autoupdate
+    hooks:
+      - id: gitleaks-docker
+
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0   # same: autoupdate
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args: [feat, fix, docs, ci, chore, refactor, test]
