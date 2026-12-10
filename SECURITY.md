@@ -73,6 +73,7 @@ pre-commit run --all-files
 
 ## First commit of the application code
 
-| Hook | File                                | Problem                            | Fix                                                                                                                 |
-| ---- | ----------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| gitleaks-docker | openapi_specs/openapi3.yml line 193 | Real expired token used as example | Use a placeholder rather than enforcing a strict ignore rule in `.gitleaksignore` or unsafely excluding the entire file.|
+| Hook            | File                                | Problem                              | Fix                                                                                                                                                                                 |
+| --------------- | ----------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| gitleaks-docker | `openapi_specs/openapi3.yml` line 193 | Real expired token used as example   | Use a placeholder rather than enforcing a strict ignore rule in `.gitleaksignore` or unsafely excluding the entire file.                                                            |
+| semgrep         | `app.py` line 17                      | Debugger is enabled (debug=True) while the server is bound to 0.0.0.0. | Use environment variables `ENVIRONMENT` and `SERVER_IP` to configure the application. Disable the debugger in production (`ENVIRONMENT=production`) and enable it only in development. Set `SERVER_IP` to `127.0.0.1` by default. Explicitly reject the configuration when `ENVIRONMENT=production` and `SERVER_IP=0.0.0.0` to prevent exposing the application debugger externally. |
