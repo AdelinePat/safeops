@@ -3,6 +3,8 @@ import connexion
 from flask import jsonify
 from flask_sqlalchemy import SQLAlchemy
 from connexion.exceptions import ProblemException
+from dotenv import load_dotenv
+load_dotenv()
 
 vuln_app = connexion.App(__name__, specification_dir='./openapi_specs')
 
@@ -10,7 +12,10 @@ SQLALCHEMY_DATABASE_URI = 'sqlite:///' + os.path.join(vuln_app.app.root_path, 'd
 vuln_app.app.config['SQLALCHEMY_DATABASE_URI'] = SQLALCHEMY_DATABASE_URI
 vuln_app.app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
-vuln_app.app.config['SECRET_KEY'] = 'random'
+secret_key = os.getenv('SECRET_KEY', '')
+if len(secret_key) < 32:
+    raise RuntimeError('SECRET_KEY is missing or too short, see .env.example')
+vuln_app.app.config['SECRET_KEY'] = secret_key
 # start the db
 db = SQLAlchemy(vuln_app.app)
 
