@@ -8,6 +8,7 @@ on:
 jobs:
   mirror:
     runs-on: self-hosted
+    if: github.repository == 'EpitechBachelorPromo2027/B-DEV-500-MAR-5-1-safeops-1'
 
     permissions:
       contents: read
