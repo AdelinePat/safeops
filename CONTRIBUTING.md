@@ -30,19 +30,23 @@ git checkout <prefix>/<short-description>
 git pull --no-rebase origin main
 ```
 
+
+
 ## 2. Branch names
 
 Format: `<prefix>/<short-description>`, lowercase, words separated by hyphens, one branch per task.
 
-| Prefix     | Use                                          |
-| ---------- | -------------------------------------------- |
-| `feat`     | New feature or new security mechanism        |
-| `fix`      | Bug or vulnerability fix                     |
-| `docs`     | Documentation only                           |
-| `ci`       | GitHub Actions workflows                     |
-| `chore`    | Tooling, configuration, dependencies         |
-| `refactor` | Code change with no behaviour change         |
-| `test`     | Tests only                                   |
+
+| Prefix     | Use                                   |
+| ---------- | ------------------------------------- |
+| `feat`     | New feature or new security mechanism |
+| `fix`      | Bug or vulnerability fix              |
+| `docs`     | Documentation only                    |
+| `ci`       | GitHub Actions workflows              |
+| `chore`    | Tooling, configuration, dependencies  |
+| `refactor` | Code change with no behaviour change  |
+| `test`     | Tests only                            |
+
 
 Examples: `docs/inspection`, `feat/docker-compose`, `fix/jwt-secret`.
 
@@ -53,9 +57,9 @@ Format: `<prefix>: <description>`
 - Same prefixes as branches, lowercase.
 - Imperative verb, short and descriptive, no period at the end.
 - No scope. Keep the branch prefix and the commit prefix consistent
-  (`fix/jwt-secret` contains `fix: ...` commits).
+(`fix/jwt-secret` contains `fix: ...` commits).
 - Every commit follows the convention, including small ones.
-  No "wip" or "fix typo": write `docs: fix typo in readme` instead.
+No "wip" or "fix typo": write `docs: fix typo in readme` instead.
 - One logical change per commit.
 
 Examples:
@@ -88,20 +92,23 @@ Checklist before asking for a review:
 - [ ] new Trivy report added if the change affects security findings
 - [ ] no secrets in the diff
 
+
+
 ## 5. Security rules
 
 - Never commit secrets (tokens, passwords, keys, `.env` files). Use environment variables.
-  If a secret is committed, revoke it first, then clean it from history.
+If a secret is committed, revoke it first, then clean it from history.
 - Install the pre-commit hooks once after cloning and never bypass them
-  (`--no-verify` is forbidden):
-
+(`--no-verify` is forbidden):
   ```bash
-  pip install pre-commit
+  brew install pre-commit # On MacOS
+  sudo apt install pre-commit # On Linux
   pre-commit install
   ```
-
 - Scan reports go in `reports/` and are named `trivy-YYYY-MM-DD.txt`.
 - The security mechanisms are documented in [SECURITY.md](SECURITY.md).
+
+
 
 ## 6. Branch protection
 
@@ -110,3 +117,4 @@ Checklist before asking for a review:
 - Pull Request required, with at least one approval.
 - Force push forbidden on `main`. By team rule it is also forbidden on every other branch.
 - Deleting `main` is forbidden.
+
