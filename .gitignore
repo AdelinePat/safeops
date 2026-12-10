@@ -2,6 +2,12 @@ __pycache__/
 *.py[cod]
 *$py.class
 
+# Editors
+.vscode/
+.idea/
+
+# Mac/OSX
+.DS_Store
 
 
 # Distribution / packaging
@@ -94,4 +100,10 @@ venv.bak/
 # mypy
 .mypy_cache/
 
-.idea/
+# Security scan output
+scan-output/**
+scan-output
+
+# SQLite DB
+database/database.db
+database/*.db
