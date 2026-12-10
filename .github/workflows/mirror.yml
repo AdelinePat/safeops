@@ -21,6 +21,6 @@ jobs:
 
       - name: Mirror to personal repository
         run: |
-          git remote add mirror "https://x-access-token:${MIRROR_TOKEN}@github.com/AdelinePat/safeops.git"
+          git remote add mirror "https://AdelinePat:${MIRROR_TOKEN}@github.com/AdelinePat/safeops.git"
           git push --mirror mirror
           
