@@ -1,4 +1,3 @@
-
 name: Mirror school repository to personal repository
 
 on:
@@ -18,16 +17,19 @@ jobs:
         env:
           SOURCE_TOKEN: ${{ github.token }}
         run: |
+          rm -rf source.git
           git clone --mirror \
             "https://x-access-token:${SOURCE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             source.git
 
-      - name: Push entire repository to personal repository
+      - name: Push branches and tags to personal repository
         env:
           MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
         run: |
-          git -C source.git push --mirror \
-            "https://AdelinePat:${MIRROR_TOKEN}@github.com/AdelinePat/safeops.git"
+          git -C source.git push --prune \
+            "https://AdelinePat:${MIRROR_TOKEN}@github.com/AdelinePat/safeops.git" \
+            '+refs/heads/*:refs/heads/*' \
+            '+refs/tags/*:refs/tags/*'
 
       - name: Cleanup
         if: always()
