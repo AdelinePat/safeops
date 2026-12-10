@@ -1,0 +1,15 @@
+rules:
+  - id: bare-except
+    languages: [python]
+    severity: INFO
+    message: >-
+      Bare 'except:' catches everything, including KeyboardInterrupt and SystemExit,
+      and hides the real cause of failures (including security-relevant ones).
+      Catch the specific exceptions you expect.
+    metadata:
+      cwe: "CWE-396: Declaration of Catch for Generic Exception"
+    pattern: |
+      try:
+        ...
+      except:
+        ...

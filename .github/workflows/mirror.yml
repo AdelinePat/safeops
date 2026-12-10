@@ -1,0 +1,34 @@
+
+name: Mirror school repository to personal repository
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  mirror:
+    runs-on: self-hosted
+    if: github.repository == 'EpitechBachelorPromo2027/B-DEV-500-MAR-5-1-safeops-1'
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Clone entire school repository
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
+        run: |
+          git clone --mirror \
+            "https://x-access-token:${SOURCE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            source.git
+
+      - name: Push entire repository to personal repository
+        env:
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+        run: |
+          git -C source.git push --mirror \
+            "https://AdelinePat:${MIRROR_TOKEN}@github.com/AdelinePat/safeops.git"
+
+      - name: Cleanup
+        if: always()
+        run: rm -rf source.git

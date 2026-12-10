@@ -1,0 +1,74 @@
+rules:
+  - id: openapi-operation-without-security
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      OpenAPI operation '$OP' declares no 'security' requirement. Either the endpoint
+      is really public (document why), or authentication is only enforced in code and
+      the contract is wrong. Unauthenticated sensitive routes (e.g. /createdb, /_debug)
+      must be removed or protected.
+    metadata:
+      cwe: "CWE-306: Missing Authentication for Critical Function"
+      owasp: "API2:2023 / API5:2023"
+    paths:
+      include:
+        - "openapi_specs/"
+    patterns:
+      - pattern-inside: |
+          paths:
+            ...
+      - pattern: |
+          operationId: $OP
+      - pattern-not-inside: |
+          security: $S
+          ...
+          operationId: $OP
+
+  - id: openapi-input-string-without-maxlength
+    languages: [yaml]
+    severity: INFO
+    message: >-
+      Input string without 'maxLength'. Unbounded inputs enable resource exhaustion
+      (huge payloads, ReDoS on regex validation). Add a maxLength to every input field.
+    metadata:
+      cwe: "CWE-770: Allocation of Resources Without Limits or Throttling"
+      owasp: "API4:2023 - Unrestricted Resource Consumption"
+    paths:
+      include:
+        - "openapi_specs/"
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              requestBody: ...
+          - pattern-inside: |
+              parameters: ...
+      - pattern: |
+          type: string
+      - pattern-not-inside: |
+          type: string
+          ...
+          maxLength: $N
+      - pattern-not-inside: |
+          maxLength: $N
+          ...
+          type: string
+
+  - id: compose-long-token-lifetime
+    languages: [yaml]
+    severity: INFO
+    message: >-
+      JWT lifetime '$ENV' is 1000 seconds or more. Without a revocation mechanism a stolen
+      token stays valid for that whole window. Prefer short-lived access tokens
+      (5-15 min) plus refresh tokens.
+    metadata:
+      cwe: "CWE-613: Insufficient Session Expiration"
+      owasp: "API2:2023 - Broken Authentication"
+    paths:
+      include:
+        - "docker-compose*.y*ml"
+        - "compose*.y*ml"
+    patterns:
+      - pattern: $ENV
+      - metavariable-regex:
+          metavariable: $ENV
+          regex: (?i)^tokentimetolive[=:]\s*\d{4,}$

@@ -1,0 +1,28 @@
+rules:
+  - id: json-built-with-string-formatting
+    languages: [python]
+    severity: WARNING
+    message: >-
+      JSON is built by string formatting. A value containing a double quote breaks or
+      alters the response structure (JSON injection). Build a dict and use json.dumps().
+    metadata:
+      cwe: "CWE-116: Improper Encoding or Escaping of Output"
+      owasp: "API8:2023 - Security Misconfiguration"
+    patterns:
+      - pattern-either:
+          - pattern: '"$S" % $ARGS'
+          - pattern: '"$S".format(...)'
+      - metavariable-regex:
+          metavariable: $S
+          # template that looks like a JSON object with interpolated string values
+          regex: ^\s*\{.*"(%s|\{\})".*\}\s*$
+
+  - id: python-repr-returned-as-json
+    languages: [python]
+    severity: WARNING
+    message: >-
+      A Python object converted with str() is returned with a JSON mimetype. str(dict)
+      produces single-quoted, non-JSON output and does not escape values. Use json.dumps().
+    metadata:
+      cwe: "CWE-116: Improper Encoding or Escaping of Output"
+    pattern: Response(str(...), ..., mimetype="application/json", ...)
