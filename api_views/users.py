@@ -5,8 +5,12 @@ import jwt
 from config import db, vuln_app
 from api_views.json_schemas import *
 from flask import jsonify, Response, request, json
+from werkzeug.security import generate_password_hash, check_password_hash
 from models.user_model import User
 from app import vuln
+
+# compared against when the username does not exist, to keep login timing constant
+DUMMY_PASSWORD_HASH = generate_password_hash("dummy-password")
 
 
 def error_message_helper(msg):
@@ -55,31 +59,23 @@ def register_user():
     try:
         jsonschema.validate(request_data, register_user_schema)
     except jsonschema.exceptions.ValidationError:
-            return Response(error_message_helper("Please provide a proper JSON body."), 400, mimetype="application/json")
-    
+        return Response(error_message_helper("Please provide a proper JSON body."), 400, mimetype="application/json")
+
     # check if user already exists
     user = User.query.filter_by(username=request_data.get('username')).first()
     if user:
         return Response(error_message_helper("User already exists. Please Log in."), 200, mimetype="application/json")
-  
-    try:
-        password = request_data['password']
 
-        
-        user = User(username=request_data['username'], password=password,
-                        email=request_data['email'])
-        db.session.add(user)
-        db.session.commit()
+    user = User(username=request_data['username'], password=request_data['password'],
+                email=request_data['email'])
+    db.session.add(user)
+    db.session.commit()
 
-        responseObject = {
-            'status': 'success',
-            'message': 'Successfully registered. Login to receive an auth token.'
-        }
-
-        return Response(json.dumps(responseObject), 200, mimetype="application/json")
-    
-    except jsonschema.exceptions.ValidationError as exc:
-        return Response(error_message_helper(exc.message), 400, mimetype="application/json")
+    responseObject = {
+        'status': 'success',
+        'message': 'Successfully registered. Login to receive an auth token.'
+    }
+    return Response(json.dumps(responseObject), 200, mimetype="application/json")
 
 
 def login_user():
@@ -91,8 +87,13 @@ def login_user():
         # fetching user data if the user exists
         user = User.query.filter_by(username=request_data.get('username')).first()
         entered_password = request_data.get('password')
-        is_password_correct = user.check_password(entered_password)
-        
+        if user:
+            is_password_correct = user.check_password(entered_password)
+        else:
+            # hash anyway so an unknown username takes as long as a wrong password
+            check_password_hash(DUMMY_PASSWORD_HASH, entered_password)
+            is_password_correct = False
+
         if user and is_password_correct:  # user.password from db, already hashed
             auth_token = user.encode_auth_token(user.username)
             responseObject = {

@@ -7,7 +7,7 @@ from models.books_model import Book
 from random import randrange
 from sqlalchemy.sql import text
 
-from werkzeug.security import generate_password_hash
+from werkzeug.security import generate_password_hash, check_password_hash
 
 
 class User(db.Model):
@@ -30,10 +30,10 @@ class User(db.Model):
         return f'{{"username": "{self.username}", "email": "{self.email}"}}'
 
     def set_password(self, password):
-        self/password = generate_password_hash(password)
+        self.password = generate_password_hash(password)
     
     def check_password(self, password):
-        return self.check_password_hash(self.password, password)
+        return check_password_hash(self.password, password)
 
     def encode_auth_token(self, user_id):
         try:
