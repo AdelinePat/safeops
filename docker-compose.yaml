@@ -1,18 +1,38 @@
 services:
+ # Production environment
  vampi-secure:
   build: ./
   container_name: vampi-secure
   ports:
    - 5001:5000
+  volumes:
+    - type: volume
+      source: sqlite-db-prod
+      target: /vampi/database
   environment:
-   - vulnerable=0
-   - tokentimetolive=3600
-
- vampi-vulnerable:
+    SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+  
+ # Development environment
+ vampi-dev:
   build: ./
-  container_name: vampi-vulnerable
+  container_name: vampi-dev
   ports:
-   - 5002:5000
+   - "5003:5000"
+  volumes:
+    - type: bind
+      source: .
+      target: /vampi
+    - type: volume
+      source: sqlite-db-dev
+      target: /vampi/database
   environment:
-   - vulnerable=1
-   - tokentimetolive=3600
+    SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+    ENVIRONMENT: development
+    PYTHONDONTWRITEBYTECODE: 1
+    tokentimetolive: 300
+  command: ["-m", "flask", "--app", "app:app", "run",
+          "--host=0.0.0.0", "--port=5000", "--reload", "--no-debugger"]
+
+volumes:
+  sqlite-db-dev:
+  sqlite-db-prod:

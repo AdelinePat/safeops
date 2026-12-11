@@ -3,45 +3,46 @@
 DevSecOps pipeline project around [VAmPI](https://github.com/erev0s/VAmPI)  
 (baseline commit `f16052d`).
 
-> **Status:** Inspection phase. The application code is intentionally not yet  
-> versioned in this repository. This document maps the baseline.
+> **Status:** Remediation phase. The application code is versioned in this  
+> repository and the main findings are fixed. The full list of findings and  
+> fixes is in [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md).
 
-## 1\. Overview
+## 1. Overview
 
 VAmPI is a deliberately vulnerable REST API (OWASP API Top 10) built with  
-Flask. A global switch (`vulnerable=1|0`) turns most vulnerabilities on or off.  
-**It is vulnerable by default**: `app.py` reads `os.getenv('vulnerable', 1)` and  
-the Dockerfile sets `ENV vulnerable=1`.
+Flask. The upstream project has a global switch (`vulnerable=1|0`); it was  
+removed here: the application only runs the hardened code paths.
 
 Functional flow: a user registers, logs in to receive a JWT, then posts  
-books (title + private secret). Only the owner should read a book's secret.
+books (title + private secret). Only the owner can read a book's secret.
 
-## 2\. Tech stack
+## 2. Tech stack
 
-| Layer          | Technology                                                                    | Source             |
-| -------------- | ----------------------------------------------------------------------------- | ------------------ |
-| Language       | Python 3.11 (Alpine image)                                                    | Dockerfile         |
-| Framework      | Flask 2.2.2 + Connexion 2.14.2                                                | requirements.txt   |
-| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/`                | config.py          |
-| ORM / DB       | Flask-SQLAlchemy 3.0.3 / SQLAlchemy 2.0.2, SQLite file `database/database.db` | config.py          |
-| Auth           | JWT via PyJWT 2.6.0                                                           | requirements.txt   |
-| Runtime config | env vars `vulnerable`, `tokentimetolive`                                      | app.py, Dockerfile |
-| Packaging      | Multi-stage Dockerfile, Docker Compose (2 instances)                          | repo root          |
+| Layer          | Technology                                                                    | Source                         |
+| -------------- | ----------------------------------------------------------------------------- | ------------------------------ |
+| Language       | Python 3.12.16 (Alpine image)                                                 | Dockerfile                     |
+| Framework      | Flask 2.2.5 + Connexion 2.14.2                                                | requirements.txt               |
+| Validation     | jsonschema 4.17.3 (request bodies)                                            | requirements.txt               |
+| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/`                | config.py                      |
+| ORM / DB       | Flask-SQLAlchemy 3.0.3 / SQLAlchemy 2.0.2, SQLite file `database/database.db` | config.py                      |
+| Auth           | JWT via PyJWT 2.15.1                                                          | requirements.txt               |
+| Runtime config | env vars `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`, loaded from `.env` by python-dotenv 1.2.4 | config.py, app.py, Dockerfile  |
+| Packaging      | Single-stage Dockerfile, Docker Compose (production + development services)   | repo root                      |
 
-## 3\. Components
+## 3. Components
 
 | Component              | Role                                                                                                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app.py`               | Entrypoint. Reads env vars, starts server on `0.0.0.0:5000` with `debug=True`                                                                    |
-| `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY`, error handler, loads the OpenAPI spec                                                     |
+| `app.py`               | Entrypoint. Reads `ENVIRONMENT` and `SERVER_IP`, starts the server on port 5000; refuses debug mode on any host other than `127.0.0.1`           |
+| `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY` (required, 32+ characters), error handler, loads the OpenAPI spec                          |
 | `openapi_specs/`       | API definition, routes are generated from it                                                                                                     |
 | `api_views/`           | Route handlers: `main.py` (home, `/createdb`), `users.py` (auth, users, JWT check), `books.py` (books), `json_schemas.py` (request body schemas) |
-| `models/`              | SQLAlchemy models: `user_model.py` (User, JWT encode/decode, seed users), `books_model.py` (Book, one user has many books)                       |
-| `database/database.db` | SQLite store for users and books                                                                                                                 |
-| `Dockerfile`           | Two-stage build on `python:3.11-alpine`                                                                                                          |
-| `docker-compose.yaml`  | `vampi-secure` (:5001, `vulnerable=0`) and `vampi-vulnerable` (:5002, `vulnerable=1`)                                                            |
+| `models/`              | SQLAlchemy models: `user_model.py` (User, password hashing, JWT encode/decode, seed users), `books_model.py` (Book, one user has many books)     |
+| `database/database.db` | SQLite store for users and books, kept in a Docker volume                                                                                        |
+| `Dockerfile`           | Single-stage build on `python:3.12.16-alpine`, pip removed after install, runs as a non-root user (UID 10001)                                    |
+| `docker-compose.yaml`  | `vampi-secure` (:5001, production) and `vampi-dev` (:5003, development)                                                                          |
 
-## 4\. Endpoints
+## 4. Endpoints
 
 | **Action** |           **Path**            |                    **Details**                     |
 | :--------: | :---------------------------: | :------------------------------------------------: |
@@ -60,7 +61,7 @@ books (title + private secret). Only the owner should read a book's secret.
 |    POST    |           /books/v1           |                    Add new book                    |
 |    GET     |       /books/v1/{book}        |     Retrieves book by title along with secret      |
 
-## 5\. Data flow
+## 5. Data flow
 
 ```
 Client ──HTTP :5000──▶ Connexion (routes vs OpenAPI)
@@ -77,60 +78,29 @@ register → login (JWT HS256 signed with SECRET_KEY) → Bearer token on later 
 
 Handlers validate the request body themselves with `jsonschema`, and read the  
 JWT from the `Authorization: Bearer` header through `token_validator`. Tokens  
-live 60 s by default (`tokentimetolive`, 3600 s in Compose).
+live 60 s by default (`tokentimetolive`), 300 s in the development service.
 
-Configuration enters at runtime through environment variables (`vulnerable`,  
-`tokentimetolive`): the Dockerfile sets defaults, Compose overrides them.
+Configuration enters at runtime through environment variables (`SECRET_KEY`,  
+`ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`): the Dockerfile sets defaults,  
+Compose overrides them.
 
-## 6\. Exposure points
-
-| #   | Finding                                                            | Location                                                                           | Impact                                                         | Severity | Source                   |
-| --- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------- | ------------------------ |
-| 1   | Hardcoded weak JWT secret (`'random'`)                             | `config.py`                                                                        | Token forgery, auth bypass                                     | Critical | Semgrep                  |
-| 2   | Flask `debug=True` bound to `0.0.0.0`                              | `app.py`                                                                           | Werkzeug debugger exposed, possible RCE                        | Critical | Semgrep                  |
-| 3   | SQL injection (f-string in raw query)                              | `models/user_model.py` → `User.get_user`                                           | Database dump                                                  | Critical | Semgrep                  |
-| 4   | Unauthorized password change                                       | `api_views/users.py` → `update_password`                                           | Account takeover                                               | Critical | Semgrep                  |
-| 5   | Debug endpoint stays active even with `vulnerable=0`               | `/users/v1/_debug`                                                                 | Excessive data exposure                                        | High     | Semgrep                  |
-| 6   | Unauthenticated DB (re)creation                                    | `/createdb`                                                                        | Data reset by anyone                                           | High     | Semgrep                  |
-| 7   | Mass assignment of `admin`                                         | `api_views/users.py` → `register_user`                                             | Privilege escalation                                           | High     | Semgrep                  |
-| 8   | Broken Object Level Authorization                                  | `api_views/books.py` → `get_by_title`                                              | Read other users' secrets                                      | High     | Semgrep                  |
-| 9   | Passwords returned in clear by `_debug`                            | `models/user_model.py` → `json_debug`                                              | Credential leak                                                | High     | Semgrep                  |
-| 10  | Passwords stored in plaintext                                      | `models/user_model.py` → `User`                                                    | Every password leaks with the DB                               | High     | Semgrep                  |
-| 11  | User and password enumeration                                      | `api_views/users.py` → `login_user`                                                | Credential attacks                                             | Medium   | Semgrep                  |
-| 12  | ReDoS on email regex                                               | `api_views/users.py` → `update_email`                                              | Denial of service                                              | Medium   | Semgrep                  |
-| 13  | No rate limiting                                                   | whole API, notably `/users/v1/login`                                               | Brute force, DoS                                               | Medium   | Human                    |
-| 14  | Password checked with `==`                                         | `api_views/users.py` → `login_user`                                                | Timing attack, no hashing                                      | Medium   | Semgrep                  |
-| 15  | Password change without the old password                           | `api_views/users.py` → `update_password`                                           | Takeover with a stolen token                                   | Medium   | Semgrep                  |
-| 16  | JSON built by string formatting                                    | `models/user_model.py` → `User.get_user`, `api_views/users.py` → `get_by_username` | JSON injection, broken responses                               | Medium   | Semgrep                  |
-| 17  | No token revocation (no logout, no denylist)                       | whole API, JWT handling                                                            | Stolen token valid until expiry                                | Medium   | Human                    |
-| 18  | Container runs as root, no `USER`                                  | Dockerfile                                                                         | Container escape impact                                        | Medium   | Trivy, Semgrep           |
-| 19  | Whole context copied (`COPY . /vampi`), incomplete `.dockerignore` | Dockerfile                                                                         | `.git`, DB, secrets baked into image                           | Medium   | Human                    |
-| 20  | Outdated dependencies, `swagger-ui-bundle` unpinned                | requirements.txt                                                                   | Known CVEs, unpredictable builds                               | Medium   | Trivy                    |
-| 21  | No network isolation, ports published on all interfaces            | docker-compose.yaml                                                                | Both instances reachable from the host network                 | Medium   | Human                    |
-| 22  | Routes without `security:` in the spec                             | `openapi_specs/openapi3.yml`                                                       | Auth not enforced at contract level                            | Medium   | Semgrep                  |
-| 23  | GitHub Actions not pinned to a commit SHA                          | `.github/workflows/docker-image.yml`                                               | Supply chain compromise of the CI                              | Medium   | Semgrep                  |
-| 24  | Bare `except:` clauses                                             | `api_views/users.py`, `api_views/books.py`                                         | Errors swallowed, failures hidden                              | Low      | Semgrep                  |
-| 25  | Unpinned base image tag (`python:3.11-alpine`)                     | Dockerfile                                                                         | Non reproducible, silent CVEs                                  | Low      | Human                    |
-| 26  | Dev tools in builder (`bash nano g++`), unpinned, cached           | Dockerfile                                                                         | Needless layers and attack surface                             | Low      | Trivy, Hadolint          |
-| 27  | Swagger UI public                                                  | `/ui/`                                                                             | Full API reconnaissance                                        | Low      | Human                    |
-| 28  | SQLite file created at runtime inside the app directory            | `config.py` → `database/database.db`                                               | No access control, lost on rebuild, not git-ignored            | Low      | Human                    |
-| 29  | Token lifetime too long (`tokentimetolive=3600`)                   | docker-compose.yaml                                                                | Wider window for stolen tokens                                 | Low      | Semgrep                  |
-| 30  | Sample JWT committed in the API spec                               | `openapi_specs/openapi3.yml:193`                                                   | None: false positive, sample token signed with the key from #1 | Info     | Trivy, Gitleaks, Semgrep |
-
-"Source" tells who found the point: "Human" for manual code review, otherwise the tool that flags it (Trivy, Gitleaks, Semgrep, Hadolint, run on VAmPI `f16052d`).
-
-## 7\. Trust boundaries
+## 6. Trust boundaries
 
 - Client → API: all input untrusted.
 - API → SQLite: trusted, unprotected.
-- Environment → runtime: `vulnerable` and `tokentimetolive` are read when the app starts; whoever controls the environment controls the security mode.
+- Environment → runtime: `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP` and `tokentimetolive` are read when the app starts; whoever controls the environment can forge tokens or enable debug mode.
 
-## 8\. Scope
+## 7. Scope
 
-No remediation yet. Later phases: pre-commit safeguards, containerization,  
-CI/CD pipelines.
+Done: pre-commit safeguards (Gitleaks, Semgrep), remediation of the  
+main findings, hardened containerization. Next: CI/CD pipelines and the open  
+findings listed in [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md).
 
-## 9\. Quick Start
+## 8. Quick Start
+
+Requirements: Docker with the Compose plugin (`docker compose`).
+
+### Configure the secret
 
 First, create your .env file by copying the example configuration:
 
@@ -156,35 +126,47 @@ SECRET_KEY=your_generated_secret_key
 
 **Important:** Keep your SECRET_KEY secret. Never commit your .env file or share this key publicly.
 
-### Run it
+### Environment variables
 
-It is a Flask application so in order to run it you can install all requirements and then run the `app.py`.
-To install all requirements simply run `pip3 install -r requirements.txt` and then `python3 app.py`.
+| Variable          | Default (image) | Role                                                                                       |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------------ |
+| `SECRET_KEY`      | none (required) | Signs the JWTs. The app refuses to start if it is missing or shorter than 32 characters.   |
+| `ENVIRONMENT`     | `production`    | `development` enables Flask debug mode in `app.py`, allowed only when `SERVER_IP` is `127.0.0.1`. The dev service runs `flask run --no-debugger` instead. |
+| `SERVER_IP`       | `0.0.0.0`       | Address the server listens on (`127.0.0.1` when running `app.py` outside Docker).          |
+| `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                         |
 
-Or if you prefer you can also run it through docker or docker compose.
+### Run both services
 
-#### Run it through Docker
-
-- Available in [Dockerhub](https://hub.docker.com/r/erev0s/vampi)
-
-```
-docker run -p 5000:5000 erev0s/vampi:latest
-```
-
-[Note: if you run Docker on newer versions of the MacOS, use `-p 5001:5000` to avoid conflicting with the AirPlay Receiver service. Alternatively, you could disable the AirPlay Receiver service in your System Preferences -> Sharing settings.]
-
-#### Run it through Docker Compose
-
-`docker-compose` contains two instances, one instance with the secure configuration on port 5001 and another with insecure on port 5002:
-
-```
-docker-compose up -d
+```bash
+docker compose up -d --build
 ```
 
-## Available Swagger UI :rocket:
+This builds the image and starts both `vampi-secure` (production) and `vampi-dev` (development). To start only one of them, add its name to the command, as shown below.
 
-Visit the path `/ui` where you are running the API and a Swagger UI will be available to help you get started!
+### Run in production mode
 
+```bash
+docker compose up -d --build vampi-secure
 ```
-http://127.0.0.1:5000/ui/
+
+This starts `vampi-secure` on <http://127.0.0.1:5001>: `ENVIRONMENT=production`, debugger off, non-root user, tokens valid 60 s. The SQLite database lives in the `sqlite-db-prod` volume and survives restarts.
+
+### Run in development mode
+
+```bash
+docker compose up -d --build vampi-dev
 ```
+
+This starts `vampi-dev` on <http://127.0.0.1:5003>. The source folder is mounted into the container and Flask reloads on every change, so no rebuild is needed while you code. The Werkzeug debugger stays off (`--no-debugger`) because the server listens on `0.0.0.0` inside the container. Tokens are valid 300 s, and the database lives in its own `sqlite-db-dev` volume.
+
+### First steps
+
+Create and seed the database once per environment, then open the Swagger UI:
+
+```bash
+curl http://127.0.0.1:5001/createdb   # 5003 in development
+```
+
+Swagger UI: <http://127.0.0.1:5001/ui/> (or <http://127.0.0.1:5003/ui/>).
+
+Stop the containers with `docker compose down`. Add `-v` to also delete the database volumes.
