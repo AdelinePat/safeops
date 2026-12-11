@@ -20,12 +20,13 @@ books (title + private secret). Only the owner can read a book's secret.
 
 | Layer          | Technology                                                                    | Source                         |
 | -------------- | ----------------------------------------------------------------------------- | ------------------------------ |
-| Language       | Python 3.11 (Alpine image)                                                    | Dockerfile                     |
+| Language       | Python 3.12.16 (Alpine image)                                                 | Dockerfile                     |
 | Framework      | Flask 2.2.5 + Connexion 2.14.2                                                | requirements.txt               |
+| Validation     | jsonschema 4.17.3 (request bodies)                                            | requirements.txt               |
 | API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/`                | config.py                      |
 | ORM / DB       | Flask-SQLAlchemy 3.0.3 / SQLAlchemy 2.0.2, SQLite file `database/database.db` | config.py                      |
 | Auth           | JWT via PyJWT 2.15.1                                                          | requirements.txt               |
-| Runtime config | env vars `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`          | config.py, app.py, Dockerfile  |
+| Runtime config | env vars `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`, loaded from `.env` by python-dotenv 1.2.4 | config.py, app.py, Dockerfile  |
 | Packaging      | Single-stage Dockerfile, Docker Compose (production + development services)   | repo root                      |
 
 ## 3. Components
@@ -38,8 +39,8 @@ books (title + private secret). Only the owner can read a book's secret.
 | `api_views/`           | Route handlers: `main.py` (home, `/createdb`), `users.py` (auth, users, JWT check), `books.py` (books), `json_schemas.py` (request body schemas) |
 | `models/`              | SQLAlchemy models: `user_model.py` (User, password hashing, JWT encode/decode, seed users), `books_model.py` (Book, one user has many books)     |
 | `database/database.db` | SQLite store for users and books, kept in a Docker volume                                                                                        |
-| `Dockerfile`           | Single-stage build on `python:3.11-alpine`, runs as a non-root user (UID 10001)                                                                  |
-| `docker-compose.yaml`  | `vampi-secure` (:5001, production) and `vampi-dev` (:5003, development, `dev` profile)                                                           |
+| `Dockerfile`           | Single-stage build on `python:3.12.16-alpine`, pip removed after install, runs as a non-root user (UID 10001)                                    |
+| `docker-compose.yaml`  | `vampi-secure` (:5001, production) and `vampi-dev` (:5003, development)                                                                          |
 
 ## 4. Endpoints
 
@@ -134,10 +135,18 @@ SECRET_KEY=your_generated_secret_key
 | `SERVER_IP`       | `0.0.0.0`       | Address the server listens on (`127.0.0.1` when running `app.py` outside Docker).          |
 | `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                         |
 
-### Run in production mode
+### Run both services
 
 ```bash
 docker compose up -d --build
+```
+
+This builds the image and starts both `vampi-secure` (production) and `vampi-dev` (development). To start only one of them, add its name to the command, as shown below.
+
+### Run in production mode
+
+```bash
+docker compose up -d --build vampi-secure
 ```
 
 This starts `vampi-secure` on <http://127.0.0.1:5001>: `ENVIRONMENT=production`, debugger off, non-root user, tokens valid 60 s. The SQLite database lives in the `sqlite-db-prod` volume and survives restarts.
@@ -145,7 +154,7 @@ This starts `vampi-secure` on <http://127.0.0.1:5001>: `ENVIRONMENT=production`,
 ### Run in development mode
 
 ```bash
-docker compose up --build vampi-dev
+docker compose up -d --build vampi-dev
 ```
 
 This starts `vampi-dev` on <http://127.0.0.1:5003>. The source folder is mounted into the container and Flask reloads on every change, so no rebuild is needed while you code. The Werkzeug debugger stays off (`--no-debugger`) because the server listens on `0.0.0.0` inside the container. Tokens are valid 300 s, and the database lives in its own `sqlite-db-dev` volume.
