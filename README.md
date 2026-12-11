@@ -95,59 +95,49 @@ CI/CD pipelines.
 
 ## 8. Quick Start
 
-First, create your .env file by copying the example configuration:
+Requirements: Docker with the Compose plugin (`docker compose`).
+
+### Configure the secret
+
+The app refuses to start without a `SECRET_KEY` of at least 32 characters. Create your `.env` from the example and generate a key:
 
 ```bash
 cp .env.example .env
-```
-
-Next, generate a secure, randomly generated SECRET_KEY. It must contain at least 32 bytes of cryptographically secure randomness. Hexadecimal encoding is recommended.
-
-You can generate one using OpenSSL:
-
-```bash
 openssl rand -hex 32
 ```
 
-Finally, copy the generated value and paste it into the SECRET_KEY variable in your .env file.
-
-Your .env file should look something like this:
+Paste the generated value into `.env`:
 
 ```
 SECRET_KEY=your_generated_secret_key
 ```
 
-**Important:** Keep your SECRET_KEY secret. Never commit your .env file or share this key publicly.
+Compose reads `.env` automatically. Never commit it: it is git-ignored and excluded from the image by `.dockerignore`.
 
-### Run it
+### Run in production mode
 
-It is a Flask application so in order to run it you can install all requirements and then run the `app.py`.
-To install all requirements simply run `pip3 install -r requirements.txt` and then `python3 app.py`.
-
-Or if you prefer you can also run it through docker or docker compose.
-
-#### Run it through Docker
-
-- Available in [Dockerhub](https://hub.docker.com/r/erev0s/vampi)
-
-```
-docker run -p 5000:5000 erev0s/vampi:latest
+```bash
+docker compose up -d --build
 ```
 
-[Note: if you run Docker on newer versions of the MacOS, use `-p 5001:5000` to avoid conflicting with the AirPlay Receiver service. Alternatively, you could disable the AirPlay Receiver service in your System Preferences -> Sharing settings.]
+This starts `vampi-secure` on <http://127.0.0.1:5001>: `ENVIRONMENT=production`, debugger off, non-root user, tokens valid 60 s. The SQLite database lives in the `sqlite-db-prod` volume and survives restarts.
 
-#### Run it through Docker Compose
+### Run in development mode
 
-`docker-compose` contains two instances, one instance with the secure configuration on port 5001 and another with insecure on port 5002:
-
-```
-docker-compose up -d
+```bash
+docker compose up --build vampi-dev
 ```
 
-## Available Swagger UI :rocket:
+This starts `vampi-dev` on <http://127.0.0.1:5003>. The source folder is mounted into the container and Flask reloads on every change, so no rebuild is needed while you code. The Werkzeug debugger stays off (`--no-debugger`) because the server listens on `0.0.0.0` inside the container. Tokens are valid 300 s, and the database lives in its own `sqlite-db-dev` volume.
 
-Visit the path `/ui` where you are running the API and a Swagger UI will be available to help you get started!
+### First steps
 
+Create and seed the database once per environment, then open the Swagger UI:
+
+```bash
+curl http://127.0.0.1:5001/createdb   # 5003 in development
 ```
-http://127.0.0.1:5000/ui/
-```
+
+Swagger UI: <http://127.0.0.1:5001/ui/> (or <http://127.0.0.1:5003/ui/>).
+
+Stop the containers with `docker compose down` (add `--profile dev` to stop `vampi-dev` too). Add `-v` to also delete the database volumes.
