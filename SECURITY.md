@@ -31,9 +31,9 @@ pre-commit run --all-files
 
 ## 2\. `main` protection
 
-- **Purpose:** prevent unreviewed code from reaching `main`.
-- **Method and tool:** local branch check with the `no-commit-to-branch` hook. GitHub branch protection (Pull Request and one approval required) is the server-side counterpart.
-- **Limitations:** the hook only blocks local commits, not pushes, and is skipped by `--no-verify`. GitHub protection is enforced on this repository using rulesets (more on [CONTRIBUTING](./CONTRIBUTING.md#6-branch-protection-rules)).
+*   **Purpose:** prevent unreviewed code from reaching `main`.
+*   **Method and tool:** local branch check with the `no-commit-to-branch` hook. GitHub branch protection (Pull Request and one approval required) is the server-side counterpart.
+*   **Limitations:** the hook only blocks local commits, not pushes, and is skipped by `--no-verify`. GitHub protection is enforced on this repository using rulesets (more on [CONTRIBUTING](./CONTRIBUTING.md#6-branch-protection-rules)).
 
 ## 3\. Config validation
 
@@ -81,3 +81,6 @@ pre-commit run --all-files
 | semgrep         | `api_views/users.py` (lines 60, 61, 93, 102, 108, 187, 189, 195) and `models/user_model.py` (line 24) | Passwords were stored in plaintext and compared directly against database values. User authentication and authorization checks were insufficient, and the registration endpoint allowed privilege escalation by assigning admin privileges to newly registered users. | Implemented password hashing and verification in `models/user_model.py` using Werkzeug security utilities. Added verification of the current password before allowing password changes. Removed the admin privilege assignment during registration to prevent privilege escalation.                                                                                                  |
 | semgrep | `books.py` | Possible bola, never filters by the authenticated identify. | add an queries to authenticate the user before the queries to get books. |
 | semgrep | `Dockerfile` line 16, 17 | The application is running as the root user. Additionally, the builder stage installs unnecessary dependencies (e.g., g++, nano, and bash) that are not required by the application. | Remove unnecessary build steps and dependencies. Create a dedicated non-root user with a fixed UID and run the application under this user. Grant read-only access to application files, allowing write access only where required (e.g., the database). Also, complete the .dockerignore file to exclude unnecessary files from the Docker build context. |
+| semgrep | `models/user_model.py` line 67 | possible bopla excessive data exposure. | remove password property. |
+| semgrep | `models/user_model.py` line 80,81 | SQL injection | remove vuln branch, get\_user() now always uses the SQLALchemy ORM. |
+
