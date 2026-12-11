@@ -2,12 +2,14 @@ import datetime
 import jwt
 from sqlalchemy.orm import relationship
 from config import db, vuln_app
-from app import alive
+# from app import alive
 from models.books_model import Book
 from random import randrange
-
 from werkzeug.security import generate_password_hash, check_password_hash
+import os
 
+# token alive for how many seconds?
+alive = int(os.getenv('tokentimetolive', 60))
 
 class User(db.Model):
     __tablename__ = 'users'
