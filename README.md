@@ -3,43 +3,43 @@
 DevSecOps pipeline project around [VAmPI](https://github.com/erev0s/VAmPI)  
 (baseline commit `f16052d`).
 
-> **Status:** Inspection phase. The application code is intentionally not yet  
-> versioned in this repository. This document maps the baseline.
+> **Status:** Remediation phase. The application code is versioned in this  
+> repository and the main findings are fixed. The full list of findings and  
+> fixes is in [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md).
 
 ## 1. Overview
 
 VAmPI is a deliberately vulnerable REST API (OWASP API Top 10) built with  
-Flask. A global switch (`vulnerable=1|0`) turns most vulnerabilities on or off.  
-**It is vulnerable by default**: `app.py` reads `os.getenv('vulnerable', 1)` and  
-the Dockerfile sets `ENV vulnerable=1`.
+Flask. The upstream project has a global switch (`vulnerable=1|0`); it was  
+removed here: the application only runs the hardened code paths.
 
 Functional flow: a user registers, logs in to receive a JWT, then posts  
-books (title + private secret). Only the owner should read a book's secret.
+books (title + private secret). Only the owner can read a book's secret.
 
 ## 2. Tech stack
 
-| Layer          | Technology                                                                    | Source             |
-| -------------- | ----------------------------------------------------------------------------- | ------------------ |
-| Language       | Python 3.11 (Alpine image)                                                    | Dockerfile         |
-| Framework      | Flask 2.2.2 + Connexion 2.14.2                                                | requirements.txt   |
-| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/`                | config.py          |
-| ORM / DB       | Flask-SQLAlchemy 3.0.3 / SQLAlchemy 2.0.2, SQLite file `database/database.db` | config.py          |
-| Auth           | JWT via PyJWT 2.6.0                                                           | requirements.txt   |
-| Runtime config | env vars `vulnerable`, `tokentimetolive`                                      | app.py, Dockerfile |
-| Packaging      | Multi-stage Dockerfile, Docker Compose (2 instances)                          | repo root          |
+| Layer          | Technology                                                                    | Source                         |
+| -------------- | ----------------------------------------------------------------------------- | ------------------------------ |
+| Language       | Python 3.11 (Alpine image)                                                    | Dockerfile                     |
+| Framework      | Flask 2.2.5 + Connexion 2.14.2                                                | requirements.txt               |
+| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/`                | config.py                      |
+| ORM / DB       | Flask-SQLAlchemy 3.0.3 / SQLAlchemy 2.0.2, SQLite file `database/database.db` | config.py                      |
+| Auth           | JWT via PyJWT 2.15.1                                                          | requirements.txt               |
+| Runtime config | env vars `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`          | config.py, app.py, Dockerfile  |
+| Packaging      | Single-stage Dockerfile, Docker Compose (production + development services)   | repo root                      |
 
 ## 3. Components
 
 | Component              | Role                                                                                                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app.py`               | Entrypoint. Reads env vars, starts server on `0.0.0.0:5000` with `debug=True`                                                                    |
-| `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY`, error handler, loads the OpenAPI spec                                                     |
+| `app.py`               | Entrypoint. Reads `ENVIRONMENT` and `SERVER_IP`, starts the server on port 5000; refuses debug mode on any host other than `127.0.0.1`           |
+| `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY` (required, 32+ characters), error handler, loads the OpenAPI spec                          |
 | `openapi_specs/`       | API definition, routes are generated from it                                                                                                     |
 | `api_views/`           | Route handlers: `main.py` (home, `/createdb`), `users.py` (auth, users, JWT check), `books.py` (books), `json_schemas.py` (request body schemas) |
-| `models/`              | SQLAlchemy models: `user_model.py` (User, JWT encode/decode, seed users), `books_model.py` (Book, one user has many books)                       |
-| `database/database.db` | SQLite store for users and books                                                                                                                 |
-| `Dockerfile`           | Two-stage build on `python:3.11-alpine`                                                                                                          |
-| `docker-compose.yaml`  | `vampi-secure` (:5001, `vulnerable=0`) and `vampi-vulnerable` (:5002, `vulnerable=1`)                                                            |
+| `models/`              | SQLAlchemy models: `user_model.py` (User, password hashing, JWT encode/decode, seed users), `books_model.py` (Book, one user has many books)     |
+| `database/database.db` | SQLite store for users and books, kept in a Docker volume                                                                                        |
+| `Dockerfile`           | Single-stage build on `python:3.11-alpine`, runs as a non-root user (UID 10001)                                                                  |
+| `docker-compose.yaml`  | `vampi-secure` (:5001, production) and `vampi-dev` (:5003, development, `dev` profile)                                                           |
 
 ## 4. Endpoints
 
@@ -77,21 +77,23 @@ register → login (JWT HS256 signed with SECRET_KEY) → Bearer token on later 
 
 Handlers validate the request body themselves with `jsonschema`, and read the  
 JWT from the `Authorization: Bearer` header through `token_validator`. Tokens  
-live 60 s by default (`tokentimetolive`, 3600 s in Compose).
+live 60 s by default (`tokentimetolive`), 300 s in the development service.
 
-Configuration enters at runtime through environment variables (`vulnerable`,  
-`tokentimetolive`): the Dockerfile sets defaults, Compose overrides them.
+Configuration enters at runtime through environment variables (`SECRET_KEY`,  
+`ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`): the Dockerfile sets defaults,  
+Compose overrides them.
 
 ## 6. Trust boundaries
 
 - Client → API: all input untrusted.
 - API → SQLite: trusted, unprotected.
-- Environment → runtime: `vulnerable` and `tokentimetolive` are read when the app starts; whoever controls the environment controls the security mode.
+- Environment → runtime: `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP` and `tokentimetolive` are read when the app starts; whoever controls the environment can forge tokens or enable debug mode.
 
 ## 7. Scope
 
-No remediation yet. Later phases: pre-commit safeguards, containerization,  
-CI/CD pipelines.
+Done: pre-commit safeguards (Gitleaks, Semgrep), remediation of the  
+main findings, hardened containerization. Next: CI/CD pipelines and the open  
+findings listed in [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md).
 
 ## 8. Quick Start
 
@@ -123,6 +125,15 @@ SECRET_KEY=your_generated_secret_key
 
 **Important:** Keep your SECRET_KEY secret. Never commit your .env file or share this key publicly.
 
+### Environment variables
+
+| Variable          | Default (image) | Role                                                                                       |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------------ |
+| `SECRET_KEY`      | none (required) | Signs the JWTs. The app refuses to start if it is missing or shorter than 32 characters.   |
+| `ENVIRONMENT`     | `production`    | `development` enables Flask debug mode in `app.py`, allowed only when `SERVER_IP` is `127.0.0.1`. The dev service runs `flask run --no-debugger` instead. |
+| `SERVER_IP`       | `0.0.0.0`       | Address the server listens on (`127.0.0.1` when running `app.py` outside Docker).          |
+| `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                         |
+
 ### Run in production mode
 
 ```bash
@@ -149,4 +160,4 @@ curl http://127.0.0.1:5001/createdb   # 5003 in development
 
 Swagger UI: <http://127.0.0.1:5001/ui/> (or <http://127.0.0.1:5003/ui/>).
 
-Stop the containers with `docker compose down` (add `--profile dev` to stop `vampi-dev` too). Add `-v` to also delete the database volumes.
+Stop the containers with `docker compose down`. Add `-v` to also delete the database volumes.
