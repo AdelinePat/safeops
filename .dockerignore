@@ -1,4 +1,30 @@
+# VCS and CI
+.git
+.github
+
+# Docker files
 Dockerfile
 .dockerignore
-README.md
 docker-compose.yaml
+
+# Python artifacts
+**/__pycache__
+**/*.pyc
+*.db
+**/*.db
+
+# Environment
+venv
+.env
+
+# Docs
+*.md
+docs/**
+
+# Scan / security reports
+scan-output/**
+reports/**
+
+# Linting / pre-commit
+.pre-commit-config.yaml
+.semgrep/**

@@ -1,17 +1,28 @@
-FROM python:3.11-alpine as builder
-RUN apk --update add bash nano g++
-COPY ./requirements.txt /vampi/requirements.txt
-WORKDIR /vampi
-RUN pip install -r requirements.txt
-
-# Build a fresh container, copying across files & compiled parts
+# No need for multistage image since we don't remove anything from the earlier step
 FROM python:3.11-alpine
-COPY . /vampi
-WORKDIR /vampi
-COPY --from=builder /usr/local/lib /usr/local/lib
-COPY --from=builder /usr/local/bin /usr/local/bin
-ENV vulnerable=1
-ENV tokentimetolive=60
+# Create a user with an UID so we can use the numeric UID later and prove it's non root - use of a high UID to avoid collision with a potential existing user
+ARG UID=10001
+RUN addgroup -S -g ${UID} vampi-user && adduser -S -u ${UID} -G vampi-user vampi-user
 
+WORKDIR /vampi
+
+COPY requirements.txt .
+# Silence warning as it doesn't apply to image: "Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager"
+ENV PIP_ROOT_USER_ACTION=ignore
+RUN pip install --no-cache-dir -r requirements.txt
+
+# dockerignore ignore unwanted files
+COPY . . 
+
+# database/ is a package (has __init__.py), so it exists at build time
+RUN chown ${UID}:${UID} /vampi/database
+
+ENV vulnerable=1
+# hadolint ignore=DL3064
+ENV tokentimetolive=60
+ENV ENVIRONMENT=production
+ENV SERVER_IP=0.0.0.0
+
+USER ${UID}:${UID}
 ENTRYPOINT ["python"]
 CMD ["app.py"]
