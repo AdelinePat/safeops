@@ -33,7 +33,7 @@ pre-commit run --all-files
 
 - **Purpose:** prevent unreviewed code from reaching `main`.
 - **Method and tool:** local branch check with the `no-commit-to-branch` hook. GitHub branch protection (Pull Request and one approval required) is the server-side counterpart.
-- **Limitations:** the hook only blocks local commits, not pushes, and is skipped by `--no-verify`. GitHub protection is not enforced on this repository (organization settings): the PR workflow is a team rule, not a technical block.
+- **Limitations:** the hook only blocks local commits, not pushes, and is skipped by `--no-verify`. GitHub protection is enforced on this repository using rulesets (more on [CONTRIBUTING](./CONTRIBUTING.md#6-branch-protection-rules)).
 
 ## 3. Config validation
 

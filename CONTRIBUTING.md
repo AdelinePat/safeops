@@ -30,12 +30,9 @@ git checkout <prefix>/<short-description>
 git pull --no-rebase origin main
 ```
 
-
-
 ## 2. Branch names
 
 Format: `<prefix>/<short-description>`, lowercase, words separated by hyphens, one branch per task.
-
 
 | Prefix     | Use                                   |
 | ---------- | ------------------------------------- |
@@ -47,7 +44,6 @@ Format: `<prefix>/<short-description>`, lowercase, words separated by hyphens, o
 | `refactor` | Code change with no behaviour change  |
 | `test`     | Tests only                            |
 
-
 Examples: `docs/inspection`, `feat/docker-compose`, `fix/jwt-secret`.
 
 ## 3. Commit messages
@@ -57,9 +53,9 @@ Format: `<prefix>: <description>`
 - Same prefixes as branches, lowercase.
 - Imperative verb, short and descriptive, no period at the end.
 - No scope. Keep the branch prefix and the commit prefix consistent
-(`fix/jwt-secret` contains `fix: ...` commits).
+  (`fix/jwt-secret` contains `fix: ...` commits).
 - Every commit follows the convention, including small ones.
-No "wip" or "fix typo": write `docs: fix typo in readme` instead.
+  No "wip" or "fix typo": write `docs: fix typo in readme` instead.
 - One logical change per commit.
 
 Examples:
@@ -99,11 +95,11 @@ Checklist before asking for a review:
 - Install the pre-commit hooks once after cloning and never bypass them
   (`--no-verify` is forbidden):
 
-  ```bash
-  brew install pre-commit        # macOS
-  sudo apt install pre-commit    # Debian/Ubuntu
-  pre-commit install
-  ```
+    ```bash
+    brew install pre-commit        # macOS
+    sudo apt install pre-commit    # Debian/Ubuntu
+    pre-commit install
+    ```
 
 - Scan reports go in `reports/` and are named `trivy-YYYY-MM-DD_HH-MM.txt`.
 - The security mechanisms are documented in [SECURITY.md](SECURITY.md).
@@ -132,10 +128,10 @@ block in `.pre-commit-config.yaml`.
 **Option A: let pre-commit build it (no install needed).** Change one line:
 
 ```yaml
-  - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.30.1
-    hooks:
-      - id: gitleaks            # was: gitleaks-docker
+- repo: https://github.com/gitleaks/gitleaks
+  rev: v8.30.1
+  hooks:
+      - id: gitleaks # was: gitleaks-docker
 ```
 
 The first run is slow (pre-commit downloads Go and builds Gitleaks), then it is cached.
@@ -167,8 +163,8 @@ gitleaks version
 Then replace the whole gitleaks block with a local hook:
 
 ```yaml
-  - repo: local
-    hooks:
+- repo: local
+  hooks:
       - id: gitleaks-local
         name: Detect hardcoded secrets (local gitleaks)
         entry: gitleaks git --pre-commit --redact --staged --verbose
@@ -185,12 +181,11 @@ Rules for any change to this block:
   never as a local edit committed by accident.
 - Do not disable the hook with `SKIP=...` or `--no-verify`.
 
+## 6. Branch Protection Rules
 
-## 6. Branch protection
+The following branch protection rules must be enforced:
 
-`main` is protected on GitHub:
-
-- Pull Request required, with at least one approval.
-- Force push forbidden on `main`. By team rule it is also forbidden on every other branch.
-- Deleting `main` is forbidden.
-
+- **Pull Requests are mandatory:** All changes must be submitted through a Pull Request (PR), with at least one approval required before merging.
+- **Force pushes are forbidden:** Force pushing is prohibited on all branches.
+- **Direct commits to main are forbidden:** All changes targeting main must go through an approved Pull Request.
+- **Branch deletion is forbidden:** The main branch must never be deleted.
