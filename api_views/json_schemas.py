@@ -33,3 +33,12 @@ add_book_schema = {
     },
     "required": ["book_title", "secret"]
 }
+
+update_password_schema = {
+    "type": "object",
+    "properties": {
+        "password": {"type": "string", "maxLength": 128},
+        "old_password": {"type": "string", "maxLength": 128}
+    },
+    "required": ["old_password", "password"]
+}

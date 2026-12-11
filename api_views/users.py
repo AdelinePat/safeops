@@ -5,8 +5,12 @@ import jwt
 from config import db, vuln_app
 from api_views.json_schemas import *
 from flask import jsonify, Response, request, json
+from werkzeug.security import generate_password_hash, check_password_hash
 from models.user_model import User
 from app import vuln
+
+# compared against when the username does not exist, to keep login timing constant
+DUMMY_PASSWORD_HASH = generate_password_hash("dummy-password")
 
 
 def error_message_helper(msg):
@@ -51,35 +55,27 @@ def get_by_username(username):
 
 def register_user():
     request_data = request.get_json()
+    # validate the data are in the correct form
+    try:
+        jsonschema.validate(request_data, register_user_schema)
+    except jsonschema.exceptions.ValidationError:
+        return Response(error_message_helper("Please provide a proper JSON body."), 400, mimetype="application/json")
+
     # check if user already exists
     user = User.query.filter_by(username=request_data.get('username')).first()
-    if not user:
-        try:
-            # validate the data are in the correct form
-            jsonschema.validate(request_data, register_user_schema)
-            if vuln and 'admin' in request_data:  # User is possible to define if she/he wants to be an admin !!
-                if request_data['admin']:
-                    admin = True
-                else:
-                    admin = False
-                user = User(username=request_data['username'], password=request_data['password'],
-                            email=request_data['email'], admin=admin)
-            else:
-                user = User(username=request_data['username'], password=request_data['password'],
-                            email=request_data['email'])
-            db.session.add(user)
-            db.session.commit()
-
-            responseObject = {
-                'status': 'success',
-                'message': 'Successfully registered. Login to receive an auth token.'
-            }
-
-            return Response(json.dumps(responseObject), 200, mimetype="application/json")
-        except jsonschema.exceptions.ValidationError as exc:
-            return Response(error_message_helper(exc.message), 400, mimetype="application/json")
-    else:
+    if user:
         return Response(error_message_helper("User already exists. Please Log in."), 200, mimetype="application/json")
+
+    user = User(username=request_data['username'], password=request_data['password'],
+                email=request_data['email'])
+    db.session.add(user)
+    db.session.commit()
+
+    responseObject = {
+        'status': 'success',
+        'message': 'Successfully registered. Login to receive an auth token.'
+    }
+    return Response(json.dumps(responseObject), 200, mimetype="application/json")
 
 
 def login_user():
@@ -90,7 +86,15 @@ def login_user():
         jsonschema.validate(request_data, login_user_schema)
         # fetching user data if the user exists
         user = User.query.filter_by(username=request_data.get('username')).first()
-        if user and request_data.get('password') == user.password:
+        entered_password = request_data.get('password')
+        if user:
+            is_password_correct = user.check_password(entered_password)
+        else:
+            # hash anyway so an unknown username takes as long as a wrong password
+            check_password_hash(DUMMY_PASSWORD_HASH, entered_password)
+            is_password_correct = False
+
+        if user and is_password_correct:  # user.password from db, already hashed
             auth_token = user.encode_auth_token(user.username)
             responseObject = {
                 'status': 'success',
@@ -98,21 +102,15 @@ def login_user():
                 'auth_token': auth_token
             }
             return Response(json.dumps(responseObject), 200, mimetype="application/json")
-        if vuln:  # Password Enumeration
-            if user and request_data.get('password') != user.password:
-                return Response(error_message_helper("Password is not correct for the given username."), 200,
-                                mimetype="application/json")
-            elif not user:  # User enumeration
-                return Response(error_message_helper("Username does not exist"), 200, mimetype="application/json")
         else:
-            if (user and request_data.get('password') != user.password) or (not user):
+            if (user and not is_password_correct) or (not user):
                 return Response(error_message_helper("Username or Password Incorrect!"), 200,
                                 mimetype="application/json")
+            
     except jsonschema.exceptions.ValidationError as exc:
         return Response(error_message_helper(exc.message), 400, mimetype="application/json")
     except:
         return Response(error_message_helper("An error occurred!"), 200, mimetype="application/json")
-
 
 def token_validator(auth_header):
     if auth_header:
@@ -178,30 +176,34 @@ def update_email(username):
 
 def update_password(username):
     request_data = request.get_json()
+    try:
+        jsonschema.validate(request_data, update_password_schema)
+    except jsonschema.exceptions.ValidationError:
+        return Response(error_message_helper("Please provide a proper JSON body."), 400, mimetype="application/json")
+    
     resp = token_validator(request.headers.get('Authorization'))
     if "error" in resp:
         return Response(error_message_helper(resp), 401, mimetype="application/json")
-    else:
-        if request_data.get('password'):
-            if vuln:  # Unauthorized update of password of another user
-                user = User.query.filter_by(username=username).first()
-                if user:
-                    user.password = request_data.get('password')
-                    db.session.commit()
-                else:
-                    return Response(error_message_helper("User Not Found"), 400, mimetype="application/json")
-            else:
-                user = User.query.filter_by(username=resp['sub']).first()
-                user.password = request_data.get('password')
-                db.session.commit()
-            responseObject = {
-                'status': 'success',
-                'Password': 'Updated.'
-            }
-            return Response(json.dumps(responseObject), 204, mimetype="application/json")
-        else:
-            return Response(error_message_helper("Malformed Data"), 400, mimetype="application/json")
 
+    old_password = request_data.get('old_password')
+    new_password = request_data.get('password')
+
+    if not old_password or not new_password:
+        return Response(error_message_helper("Malformed Data"), 400, mimetype="application/json")
+
+    user = User.query.filter_by(username=resp['sub']).first()
+    if not user or not user.check_password(old_password):
+        return Response(error_message_helper("Wrong credentials"), 401, mimetype="application/json")
+
+    user.set_password(new_password) # hashed inside the method
+    db.session.commit()
+    responseObject = {
+            'status': 'success',
+            'Password': 'Updated.'
+    }
+
+    return Response(json.dumps(responseObject), 204, mimetype="application/json")
+        
 
 def delete_user(username):
     resp = token_validator(request.headers.get('Authorization'))
