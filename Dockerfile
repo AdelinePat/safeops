@@ -17,7 +17,6 @@ COPY . .
 # database/ is a package (has __init__.py), so it exists at build time
 RUN chown ${UID}:${UID} /vampi/database
 
-ENV vulnerable=1
 # hadolint ignore=DL3064
 ENV tokentimetolive=60
 ENV ENVIRONMENT=production

@@ -7,12 +7,6 @@ import os
 # Expose the underlying Flask application for Flask CLI
 app = vuln_app.app
 
-'''
- Decide if you want to server a vulnerable version or not!
- DO NOTE: some functionalities will still be vulnerable even if the value is set to 0
-          as it is a matter of bad practice. Such an example is the debug endpoint.
-'''
-
 # start the app with port 5000 and debug on!
 if __name__ == '__main__':
     debug = os.getenv('ENVIRONMENT', 'production') == 'development'
