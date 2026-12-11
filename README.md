@@ -99,20 +99,29 @@ Requirements: Docker with the Compose plugin (`docker compose`).
 
 ### Configure the secret
 
-The app refuses to start without a `SECRET_KEY` of at least 32 characters. Create your `.env` from the example and generate a key:
+First, create your .env file by copying the example configuration:
 
 ```bash
 cp .env.example .env
+```
+
+Next, generate a secure, randomly generated SECRET_KEY. It must contain at least 32 bytes of cryptographically secure randomness. Hexadecimal encoding is recommended.
+
+You can generate one using OpenSSL:
+
+```bash
 openssl rand -hex 32
 ```
 
-Paste the generated value into `.env`:
+Finally, copy the generated value and paste it into the SECRET_KEY variable in your .env file.
+
+Your .env file should look something like this:
 
 ```
 SECRET_KEY=your_generated_secret_key
 ```
 
-Compose reads `.env` automatically. Never commit it: it is git-ignored and excluded from the image by `.dockerignore`.
+**Important:** Keep your SECRET_KEY secret. Never commit your .env file or share this key publicly.
 
 ### Run in production mode
 
