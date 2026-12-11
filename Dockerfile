@@ -1,17 +1,20 @@
-FROM python:3.11-alpine as builder
-RUN apk --update add bash nano g++
-COPY ./requirements.txt /vampi/requirements.txt
-WORKDIR /vampi
-RUN pip install -r requirements.txt
-
-# Build a fresh container, copying across files & compiled parts
+# No need for multistage image since we don't remove anything from the earlier step
 FROM python:3.11-alpine
-COPY . /vampi
+RUN addgroup -S vampi-user && adduser -S -G vampi-user vampi-user
+
 WORKDIR /vampi
-COPY --from=builder /usr/local/lib /usr/local/lib
-COPY --from=builder /usr/local/bin /usr/local/bin
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# dockerignore ignore unwanted files
+COPY . . 
+# database/ is a package (has __init__.py), so it exists at build time
+RUN chown vampi-user:vampi-user /vampi/database
+
 ENV vulnerable=1
 ENV tokentimetolive=60
 
+USER vampi-user
 ENTRYPOINT ["python"]
 CMD ["app.py"]
