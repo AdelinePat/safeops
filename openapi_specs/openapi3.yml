@@ -92,10 +92,12 @@ paths:
                           example: 'name1'
   /users/v1/_debug:
     get:
+      security:
+        - bearerAuth: [ ]
       tags:
         - users
-      summary: Retrieves all details for all users
-      description: Displays all details for all users
+      summary: Retrieves all details for all users (Only Admins)
+      description: Displays username, email and admin flag of all users. Requires an admin token.
       operationId: api_views.users.debug
       responses:
         '200':
@@ -116,12 +118,37 @@ paths:
                         email:
                           type: string
                           example: 'mail1@mail.com'
-                        password:
-                          type: string
-                          example: 'pass1'
                         username:
                           type: string
                           example: 'name1'
+        '401':
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: 'fail'
+                    enum: ['fail']
+                  message:
+                    type: string
+                    example: 'Invalid token. Please log in again.'
+        '403':
+          description: Authenticated user is not an admin
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: 'fail'
+                    enum: ['fail']
+                  message:
+                    type: string
+                    example: 'Only Admins may access this resource!'
   /users/v1/register:
     post:
       tags:

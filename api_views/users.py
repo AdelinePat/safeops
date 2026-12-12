@@ -25,8 +25,10 @@ def get_all_users():
 
 
 def debug():
-    return_value = jsonify({'users': User.get_all_users_debug()})
-    return return_value
+    admin, error = get_admin_user()
+    if error:
+        return error
+    return jsonify({'users': User.get_all_users_debug()})
 
 def me():
     user, error = get_current_user()
