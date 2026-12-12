@@ -6,6 +6,9 @@ from connexion.exceptions import ProblemException, OAuthProblem
 from dotenv import load_dotenv
 load_dotenv()
 
+# single source of truth for the environment: anything other than 'development' is treated as production
+IS_DEVELOPMENT = os.getenv('ENVIRONMENT', 'production') == 'development'
+
 vuln_app = connexion.App(__name__, specification_dir='./openapi_specs')
 
 SQLALCHEMY_DATABASE_URI = 'sqlite:///' + os.path.join(vuln_app.app.root_path, 'database/database.db')

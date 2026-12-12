@@ -1,7 +1,7 @@
 import datetime
 import jwt
 from sqlalchemy.orm import relationship
-from config import db, vuln_app
+from config import db, vuln_app, IS_DEVELOPMENT
 # from app import alive
 from models.books_model import Book
 from random import randrange
@@ -103,6 +103,20 @@ class User(db.Model):
 
     @staticmethod
     def init_db_users():
-        User.register_user("name1", "pass1", "mail1@mail.com", False)
-        User.register_user("name2", "pass2", "mail2@mail.com", False)
-        User.register_user("admin", "pass1", "admin@mail.com", True)
+        # accounts come from the environment, never hardcoded; existing accounts are left untouched
+        admin_username = os.getenv('ADMIN_USERNAME', 'admin')
+        admin_password = os.getenv('ADMIN_PASSWORD', '')
+        if len(admin_password) < 12:
+            raise RuntimeError('ADMIN_PASSWORD is missing or too short, see .env.example')
+        User.create_if_missing(admin_username, admin_password, "admin@mail.com", True)
+
+        # demo accounts only in development, and only when DEMO_PASSWORD is set
+        demo_password = os.getenv('DEMO_PASSWORD', '')
+        if IS_DEVELOPMENT and demo_password:
+            User.create_if_missing("name1", demo_password, "mail1@mail.com")
+            User.create_if_missing("name2", demo_password, "mail2@mail.com")
+
+    @staticmethod
+    def create_if_missing(username, password, email, admin=False):
+        if not User.query.filter_by(username=username).first():
+            User.register_user(username, password, email, admin)

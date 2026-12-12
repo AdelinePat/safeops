@@ -17,8 +17,11 @@ paths:
     get:
       tags:
         - db-init
-      summary: Creates and populates the database with dummy data
-      description: Creates and populates the database with dummy data
+      summary: Resets and populates the database with demo data (development only)
+      description: >-
+        Drops all tables, recreates them and creates the admin and demo accounts
+        from the environment. Only available when ENVIRONMENT=development;
+        answers 404 everywhere else.
       operationId: api_views.main.populate_db
       responses:
         '200':
@@ -31,6 +34,8 @@ paths:
                   message:
                     type: string
                     example: 'Database populated.'
+        '404':
+          description: Not available outside development
   /:
     get:
       tags:
