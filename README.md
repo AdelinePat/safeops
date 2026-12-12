@@ -26,69 +26,76 @@ books (title + private secret). Only the owner can read a book's secret.
 | API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/`                | config.py                      |
 | ORM / DB       | Flask-SQLAlchemy 3.0.3 / SQLAlchemy 2.0.2, SQLite file `database/database.db` | config.py                      |
 | Auth           | JWT via PyJWT 2.15.1                                                          | requirements.txt               |
-| Runtime config | env vars `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`, loaded from `.env` by python-dotenv 1.2.4 | config.py, app.py, Dockerfile  |
+| Runtime config | env vars `SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`, loaded from `.env` by python-dotenv 1.2.4 | config.py, app.py, Dockerfile, docker-compose.yaml |
 | Packaging      | Single-stage Dockerfile, Docker Compose (production + development services)   | repo root                      |
 
 ## 3. Components
 
 | Component              | Role                                                                                                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app.py`               | Entrypoint. Reads `ENVIRONMENT` and `SERVER_IP`, starts the server on port 5000; refuses debug mode on any host other than `127.0.0.1`           |
-| `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY` (required, 32+ characters), error handler, loads the OpenAPI spec                          |
-| `openapi_specs/`       | API definition, routes are generated from it                                                                                                     |
-| `api_views/`           | Route handlers: `main.py` (home, `/createdb`), `users.py` (auth, users, JWT check), `books.py` (books), `json_schemas.py` (request body schemas) |
-| `models/`              | SQLAlchemy models: `user_model.py` (User, password hashing, JWT encode/decode, seed users), `books_model.py` (Book, one user has many books)     |
+| `app.py`               | Entrypoint. Creates the missing tables and the accounts defined in the environment at startup, starts the server on port 5000 (`SERVER_IP`); refuses debug mode on any host other than `127.0.0.1` |
+| `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY` (required, 32+ characters), `IS_DEVELOPMENT` (only place that reads `ENVIRONMENT`), error handlers, loads the OpenAPI spec |
+| `openapi_specs/`       | API definition, routes are generated from it; protected routes declare `security: bearerAuth`                                                   |
+| `api_views/`           | Route handlers: `main.py` (home, `/createdb`), `users.py` (auth, users, JWT check, `get_current_user` / `get_admin_user` helpers), `books.py` (books), `json_schemas.py` (request body schemas) |
+| `models/`              | SQLAlchemy models: `user_model.py` (User, password hashing, JWT encode/decode, `bearer_info` for Connexion, accounts created from the environment), `books_model.py` (Book, one user has many books) |
 | `database/database.db` | SQLite store for users and books, kept in a Docker volume                                                                                        |
 | `Dockerfile`           | Single-stage build on `python:3.12.16-alpine`, pip removed after install, runs as a non-root user (UID 10001)                                    |
 | `docker-compose.yaml`  | `vampi-secure` (:5001, production) and `vampi-dev` (:5003, development)                                                                          |
 
 ## 4. Endpoints
 
-| **Action** |           **Path**            |                    **Details**                     |
-| :--------: | :---------------------------: | :------------------------------------------------: |
-|    GET     |           /createdb           | Creates and populates the database with dummy data |
-|    GET     |               /               |                     VAmPI home                     |
-|    GET     |              /me              |        Displays the user that is logged in         |
-|    GET     |           /users/v1           |     Displays all users with basic information      |
-|    GET     |       /users/v1/\_debug       |         Displays all details for all users         |
-|    POST    |      /users/v1/register       |                 Register new user                  |
-|    POST    |        /users/v1/login        |                   Login to VAmPI                   |
-|    GET     |     /users/v1/{username}      |             Displays user by username              |
-|   DELETE   |     /users/v1/{username}      |       Deletes user by username (Only Admins)       |
-|    PUT     |  /users/v1/{username}/email   |            Update a single users email             |
-|    PUT     | /users/v1/{username}/password |               Update users password                |
-|    GET     |           /books/v1           |                Retrieves all books                 |
-|    POST    |           /books/v1           |                    Add new book                    |
-|    GET     |       /books/v1/{book}        |     Retrieves book by title along with secret      |
+| **Action** |           **Path**            |                              **Details**                               |   **Access**   |
+| :--------: | :---------------------------: | :--------------------------------------------------------------------: | :------------: |
+|    GET     |           /createdb           | Resets the database with the admin and demo accounts (404 outside dev) |  Development   |
+|    GET     |               /               |                               VAmPI home                               |     Public     |
+|    GET     |              /me              |                  Displays the user that is logged in                   |     Token      |
+|    GET     |           /users/v1           |               Displays all users with basic information                |     Admin      |
+|    GET     |       /users/v1/\_debug       |          Displays username, email and admin flag of all users          |     Admin      |
+|    POST    |      /users/v1/register       |                           Register new user                            |     Public     |
+|    POST    |        /users/v1/login        |                             Login to VAmPI                             |     Public     |
+|    GET     |     /users/v1/{username}      |      Displays your own user (any user for admins, 404 otherwise)       | Token / Admin  |
+|   DELETE   |     /users/v1/{username}      |                        Deletes user by username                        |     Admin      |
+|    PUT     |  /users/v1/{username}/email   |                      Update a single users email                       |     Token      |
+|    PUT     | /users/v1/{username}/password |                         Update users password                          |     Token      |
+|    GET     |           /books/v1           |               Retrieves your books (all books for admins)              |     Token      |
+|    POST    |           /books/v1           |                              Add new book                              |     Token      |
+|    GET     |       /books/v1/{book}        |              Retrieves one of your books along with secret             |     Token      |
+
+"Token" means a valid JWT in the `Authorization: Bearer` header; a missing, invalid or expired token gets a 401, and a non-admin on an admin route gets a 403.
 
 ## 5. Data flow
 
 ```
-Client ──HTTP :5000──▶ Connexion (routes vs OpenAPI)
+Client ──HTTP :5000──▶ Connexion (routes vs OpenAPI, bearer token check)
                           │
                           ▼
-                     Flask handlers (jsonschema body check, token_validator)
+                     Flask handlers (jsonschema body check, get_current_user / get_admin_user)
                           │
                           ▼
                      SQLAlchemy ──▶ SQLite file
 
+startup → missing tables + admin account (and demo accounts in dev) created from the environment
 register → login (JWT HS256 signed with SECRET_KEY) → Bearer token on later calls
 → POST /books/v1 → book + secret stored, linked to the user
 ```
 
-Handlers validate the request body themselves with `jsonschema`, and read the  
-JWT from the `Authorization: Bearer` header through `token_validator`. Tokens  
-live 60 s by default (`tokentimetolive`), 300 s in the development service.
+On routes with `security: bearerAuth`, Connexion checks the JWT through  
+`User.bearer_info` and answers 401 before the handler runs. Handlers then load  
+the user with `get_current_user` (or `get_admin_user` on admin routes, which  
+answers 403 for a non-admin), and validate the request body themselves with  
+`jsonschema`. Tokens live 60 s by default (`tokentimetolive`), 300 s in the  
+development service.
 
 Configuration enters at runtime through environment variables (`SECRET_KEY`,  
-`ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`): the Dockerfile sets defaults,  
-Compose overrides them.
+`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`, `ENVIRONMENT`, `SERVER_IP`,  
+`tokentimetolive`): the Dockerfile sets defaults, Compose overrides them and  
+passes the secrets from `.env`.
 
 ## 6. Trust boundaries
 
 - Client → API: all input untrusted.
 - API → SQLite: trusted, unprotected.
-- Environment → runtime: `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP` and `tokentimetolive` are read when the app starts; whoever controls the environment can forge tokens or enable debug mode.
+- Environment → runtime: `SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`, `ENVIRONMENT`, `SERVER_IP` and `tokentimetolive` are read when the app starts; whoever controls the environment can forge tokens, choose the admin credentials, or enable debug mode and `/createdb`.
 
 ## 7. Scope
 
@@ -100,7 +107,7 @@ findings listed in [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md).
 
 Requirements: Docker with the Compose plugin (`docker compose`).
 
-### Configure the secret
+### Configure the secrets
 
 First, create your .env file by copying the example configuration:
 
@@ -116,22 +123,36 @@ You can generate one using OpenSSL:
 openssl rand -hex 32
 ```
 
-Finally, copy the generated value and paste it into the SECRET_KEY variable in your .env file.
+Then choose the admin password (at least 12 characters). The admin account is created at startup with this password; you can generate one the same way:
+
+```bash
+openssl rand -base64 18
+```
+
+Optionally, set `DEMO_PASSWORD`: in development only, the demo accounts `name1` and `name2` are created with it. Leave it empty to skip them.
 
 Your .env file should look something like this:
 
 ```
 SECRET_KEY=your_generated_secret_key
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=your_admin_password
+DEMO_PASSWORD=your_demo_password
 ```
 
-**Important:** Keep your SECRET_KEY secret. Never commit your .env file or share this key publicly.
+Compose refuses to start if `SECRET_KEY` or `ADMIN_PASSWORD` is missing, and the app refuses to start if they are too short. `ENVIRONMENT` and `SERVER_IP` are set by the Dockerfile and Compose: do not put them in `.env`.
+
+**Important:** Keep your .env file secret. Never commit it or share these values publicly.
 
 ### Environment variables
 
 | Variable          | Default (image) | Role                                                                                       |
 | ----------------- | --------------- | ------------------------------------------------------------------------------------------ |
 | `SECRET_KEY`      | none (required) | Signs the JWTs. The app refuses to start if it is missing or shorter than 32 characters.   |
-| `ENVIRONMENT`     | `production`    | `development` enables Flask debug mode in `app.py`, allowed only when `SERVER_IP` is `127.0.0.1`. The dev service runs `flask run --no-debugger` instead. |
+| `ADMIN_USERNAME`  | `admin`         | Username of the admin account created at startup if it does not exist yet.                 |
+| `ADMIN_PASSWORD`  | none (required) | Password of that admin account. The app refuses to start if it is missing or shorter than 12 characters. Changing it later does not update an existing account. |
+| `DEMO_PASSWORD`   | empty           | Development only: password of the demo accounts `name1` and `name2`. Empty means no demo accounts. |
+| `ENVIRONMENT`     | `production`    | Set by Compose to `development` for `vampi-dev`: enables `/createdb` and the demo accounts, and Flask debug mode in `app.py` (allowed only when `SERVER_IP` is `127.0.0.1`). The dev service runs `flask run --no-debugger` instead. Any other value is treated as production. |
 | `SERVER_IP`       | `0.0.0.0`       | Address the server listens on (`127.0.0.1` when running `app.py` outside Docker).          |
 | `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                         |
 
@@ -161,10 +182,20 @@ This starts `vampi-dev` on <http://127.0.0.1:5003>. The source folder is mounted
 
 ### First steps
 
-Create and seed the database once per environment, then open the Swagger UI:
+The database is created at startup, with the admin account from `.env` (and the demo accounts in development). Log in to get a token:
 
 ```bash
-curl http://127.0.0.1:5001/createdb   # 5003 in development
+curl -X POST http://127.0.0.1:5001/users/v1/login \
+     -H 'Content-Type: application/json' \
+     -d '{"username": "admin", "password": "your_admin_password"}'   # 5003 in development
+```
+
+Send the returned `auth_token` as `Authorization: Bearer <token>` on the protected routes.
+
+In development only, `/createdb` drops every table and recreates the database with the accounts from `.env`:
+
+```bash
+curl http://127.0.0.1:5003/createdb
 ```
 
 Swagger UI: <http://127.0.0.1:5001/ui/> (or <http://127.0.0.1:5003/ui/>).
