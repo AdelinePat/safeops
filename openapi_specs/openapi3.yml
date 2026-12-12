@@ -11,7 +11,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      x-bearerInfoFunc: models.user_model.User.decode_auth_token
+      x-bearerInfoFunc: models.user_model.User.bearer_info
 paths:
   /createdb:
     get:
@@ -336,7 +336,7 @@ paths:
                     enum: ['success', 'fail']
                     example: 'success'
         '401':
-          description: User not authorized
+          description: Missing, invalid or expired token
           content:
             application/json:
               schema:
@@ -348,7 +348,21 @@ paths:
                     enum: ['fail']
                   message:
                     type: string
-                    example: 'Only Admins may delete users!'
+                    example: 'Invalid token. Please log in again.'
+        '403':
+          description: Authenticated user is not an admin
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: 'fail'
+                    enum: ['fail']
+                  message:
+                    type: string
+                    example: 'Only Admins may access this resource!'
         '404':
           description: User not found
           content:

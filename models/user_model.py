@@ -61,6 +61,14 @@ class User(db.Model):
         except jwt.InvalidTokenError:
             return {'error': 'Invalid token. Please log in again.'}
 
+    @staticmethod
+    def bearer_info(token):
+        # used by Connexion (x-bearerInfoFunc): returning None rejects the request with 401
+        payload = User.decode_auth_token(token)
+        if 'error' in payload:
+            return None
+        return payload
+
     def json(self):
         return {'username': self.username, 'email': self.email}
 

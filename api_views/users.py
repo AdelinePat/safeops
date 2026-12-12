@@ -29,20 +29,18 @@ def debug():
     return return_value
 
 def me():
-    resp = token_validator(request.headers.get('Authorization'))
-    if "error" in resp:
-        return Response(error_message_helper(resp), 401, mimetype="application/json")
-    else:
-        user = User.query.filter_by(username=resp['sub']).first()
-        responseObject = {
-            'status': 'success',
-            'data': {
-                'username': user.username,
-                'email': user.email,
-                'admin': user.admin
-            }
+    user, error = get_current_user()
+    if error:
+        return error
+    responseObject = {
+        'status': 'success',
+        'data': {
+            'username': user.username,
+            'email': user.email,
+            'admin': user.admin
         }
-        return Response(json.dumps(responseObject), 200, mimetype="application/json")
+    }
+    return Response(json.dumps(responseObject), 200, mimetype="application/json")
         
 
 def get_by_username(username):
@@ -126,6 +124,29 @@ def token_validator(auth_header):
         return {'error': 'Invalid token. Please log in again.'}
 
 
+def get_current_user():
+    # returns (user, None) for a valid token, or (None, error response)
+    resp = token_validator(request.headers.get('Authorization'))
+    if "error" in resp:
+        return None, Response(error_message_helper(resp), 401, mimetype="application/json")
+    user = User.query.filter_by(username=resp['sub']).first()
+    if not user:  # valid token but the account was deleted since
+        return None, Response(error_message_helper("Invalid token. Please log in again."), 401,
+                              mimetype="application/json")
+    return user, None
+
+
+def get_admin_user():
+    # returns (admin, None), or (None, error response) when the user is not authenticated or not an admin
+    user, error = get_current_user()
+    if error:
+        return None, error
+    if not user.admin:
+        return None, Response(error_message_helper("Only Admins may access this resource!"), 403,
+                              mimetype="application/json")
+    return user, None
+
+
 def update_email(username):
     request_data = request.get_json()
     try:
@@ -186,19 +207,14 @@ def update_password(username):
         
 
 def delete_user(username):
-    resp = token_validator(request.headers.get('Authorization'))
-    if "error" in resp:
-        return Response(error_message_helper(resp), 401, mimetype="application/json")
+    admin, error = get_admin_user()
+    if error:
+        return error
+    if bool(User.delete_user(username)):
+        responseObject = {
+            'status': 'success',
+            'message': 'User deleted.'
+        }
+        return Response(json.dumps(responseObject), 200, mimetype="application/json")
     else:
-        user = User.query.filter_by(username=resp['sub']).first()
-        if user.admin:
-            if bool(User.delete_user(username)):
-                responseObject = {
-                    'status': 'success',
-                    'message': 'User deleted.'
-                }
-                return Response(json.dumps(responseObject), 200, mimetype="application/json")
-            else:
-                return Response(error_message_helper("User not found!"), 404, mimetype="application/json")
-        else:
-            return Response(error_message_helper("Only Admins may delete users!"), 401, mimetype="application/json")
+        return Response(error_message_helper("User not found!"), 404, mimetype="application/json")

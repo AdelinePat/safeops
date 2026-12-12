@@ -2,7 +2,7 @@ import os
 import connexion
 from flask import jsonify
 from flask_sqlalchemy import SQLAlchemy
-from connexion.exceptions import ProblemException
+from connexion.exceptions import ProblemException, OAuthProblem
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -28,5 +28,12 @@ def custom_problem_handler(error):
     response.status_code = error.status
     return response
 vuln_app.add_error_handler(ProblemException, custom_problem_handler)
+
+def custom_auth_handler(error):
+    # Connexion's OAuthProblem is a werkzeug Unauthorized, not a ProblemException
+    response = jsonify({"status": "fail", "message": error.description})
+    response.status_code = 401
+    return response
+vuln_app.add_error_handler(OAuthProblem, custom_auth_handler)
 
 vuln_app.add_api('openapi3.yml')
