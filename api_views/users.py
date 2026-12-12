@@ -20,8 +20,10 @@ def error_message_helper(msg):
 
 
 def get_all_users():
-    return_value = jsonify({'users': User.get_all_users()})
-    return return_value
+    admin, error = get_admin_user()
+    if error:
+        return error
+    return jsonify({'users': User.get_all_users()})
 
 
 def debug():
@@ -46,10 +48,14 @@ def me():
         
 
 def get_by_username(username):
-    if User.get_user(username):
-        return Response(str(User.get_user(username)), 200, mimetype="application/json")
-    else:
+    current, error = get_current_user()
+    if error:
+        return error
+    user = User.get_user(username)
+    # another user's account answers exactly like a missing one, so usernames cannot be enumerated
+    if not user or (user.username != current.username and not current.admin):
         return Response(error_message_helper("User not found"), 404, mimetype="application/json")
+    return Response(json.dumps(user.json()), 200, mimetype="application/json")
 
 
 def register_user():

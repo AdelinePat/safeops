@@ -66,10 +66,12 @@ paths:
                     example: 1
   /users/v1:
     get:
+      security:
+        - bearerAuth: [ ]
       tags:
         - users
-      summary: Retrieves all users
-      description: Displays all users with basic information
+      summary: Retrieves all users (Only Admins)
+      description: Displays all users with basic information. Requires an admin token.
       operationId: api_views.users.get_all_users
       responses:
         '200':
@@ -90,6 +92,34 @@ paths:
                         username:
                           type: string
                           example: 'name1'
+        '401':
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: 'fail'
+                    enum: ['fail']
+                  message:
+                    type: string
+                    example: 'Invalid token. Please log in again.'
+        '403':
+          description: Authenticated user is not an admin
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: 'fail'
+                    enum: ['fail']
+                  message:
+                    type: string
+                    example: 'Only Admins may access this resource!'
   /users/v1/_debug:
     get:
       security:
@@ -294,10 +324,14 @@ paths:
 
   /users/v1/{username}:
     get:
+      security:
+        - bearerAuth: [ ]
       tags:
         - users
-      summary: Retrieves user by username
-      description: Displays user by username
+      summary: Retrieves user by username (own account, or any account for admins)
+      description: >-
+        Displays user by username. A non-admin can only read their own account;
+        any other account answers 404, exactly like a missing one.
       operationId: api_views.users.get_by_username
       parameters:
         - name: username
@@ -321,8 +355,22 @@ paths:
                   email:
                     type: string
                     example: 'mail1@mail.com'
+        '401':
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: 'fail'
+                    enum: ['fail']
+                  message:
+                    type: string
+                    example: 'Invalid token. Please log in again.'
         '404':
-          description: User not found
+          description: User not found (or not yours)
           content:
             application/json:
               schema:
@@ -531,10 +579,12 @@ paths:
                     example: 'Invalid token. Please log in again.'
   /books/v1:
     get:
+      security:
+        - bearerAuth: [ ]
       tags:
         - books
-      summary: Retrieves all books
-      description: Retrieves all books
+      summary: Retrieves your books (all books for admins)
+      description: Retrieves the books of the authenticated user; an admin gets every book.
       operationId: api_views.books.get_all_books
       responses:
         '200':
@@ -561,6 +611,20 @@ paths:
                     user: 'name2'
                   - book_title: 'bookTitle47'
                     user: 'admin'
+        '401':
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: 'fail'
+                    enum: ['fail']
+                  message:
+                    type: string
+                    example: 'Invalid token. Please log in again.'
     post:
       security:
         - bearerAuth: [ ]

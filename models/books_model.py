@@ -22,7 +22,3 @@ class Book(db.Model):
 
     def json(self):
         return {'book_title': self.book_title, 'user': self.user.username}
-
-    @staticmethod
-    def get_all_books():
-        return [Book.json(user) for user in Book.query.all()]
