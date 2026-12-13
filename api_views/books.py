@@ -1,4 +1,5 @@
 import jsonschema
+from sqlalchemy.exc import IntegrityError
 
 from api_views.users import token_validator, error_message_helper, get_current_user
 from config import db
@@ -22,26 +23,21 @@ def add_new_book():
         jsonschema.validate(request_data, add_book_schema)
     except jsonschema.exceptions.ValidationError:
         return Response(error_message_helper("Please provide a proper JSON body."), 400, mimetype="application/json")
-    resp = token_validator(request.headers.get('Authorization'))
-    if "error" in resp:
-        return Response(error_message_helper(resp), 401, mimetype="application/json")
-    else:
-        user = User.query.filter_by(username=resp['sub']).first()
-
-        # check if user already has this book title
-        book = Book.query.filter_by(user=user, book_title=request_data.get('book_title')).first()
-        if book:
-            return Response(error_message_helper("Book Already exists!"), 400, mimetype="application/json")
-        else:
-            newBook = Book(book_title=request_data.get('book_title'), secret_content=request_data.get('secret'),
-                           user_id=user.id)
-            db.session.add(newBook)
-            db.session.commit()
-            responseObject = {
-                'status': 'success',
-                'message': 'Book has been added.'
-            }
-            return Response(json.dumps(responseObject), 200, mimetype="application/json")
+    user, error = get_current_user()
+    if error:
+        return error
+    # check if the caller already has this book title (titles are unique per user)
+    if Book.query.filter_by(user=user, book_title=request_data.get('book_title')).first():
+        return Response(error_message_helper("Book Already exists!"), 400, mimetype="application/json")
+    db.session.add(Book(book_title=request_data.get('book_title'), secret_content=request_data.get('secret'),
+                        user_id=user.id))
+    try:
+        db.session.commit()
+    except IntegrityError:  # same title added twice at the same time by the same user
+        db.session.rollback()
+        return Response(error_message_helper("Book Already exists!"), 400, mimetype="application/json")
+    return Response(json.dumps({'status': 'success', 'message': 'Book has been added.'}), 200,
+                    mimetype="application/json")
 
 
 def get_by_title(book_title):

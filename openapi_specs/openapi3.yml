@@ -529,6 +529,20 @@ paths:
                   message:
                     type: string
                     example: 'Invalid token. Please log in again.'
+        '404':
+          description: User not found (or not yours)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: ['fail']
+                    example: 'fail'
+                  message:
+                    type: string
+                    example: 'User not found'
   /users/v1/{username}/password:
     put:
       security:
@@ -597,6 +611,20 @@ paths:
                   message:
                     type: string
                     example: 'Invalid token. Please log in again.'
+        '404':
+          description: User not found (or not yours)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: ['fail']
+                    example: 'fail'
+                  message:
+                    type: string
+                    example: 'User not found'
   /books/v1:
     get:
       security:

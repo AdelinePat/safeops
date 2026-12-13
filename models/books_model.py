@@ -5,8 +5,10 @@ from sqlalchemy import ForeignKey
 
 class Book(db.Model):
     __tablename__ = 'books'
+    # a title is unique per user, not across users: another user's titles must not collide (#38)
+    __table_args__ = (db.UniqueConstraint('user_id', 'book_title', name='uq_books_user_title'),)
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    book_title = db.Column(db.String(128), unique=True, nullable=False)
+    book_title = db.Column(db.String(128), nullable=False)
     secret_content = db.Column(db.String(128), nullable=False)
 
     user_id = db.Column(db.Integer, ForeignKey('users.id'))
