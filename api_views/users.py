@@ -168,14 +168,8 @@ def update_email(username):
         if (re.search(regex, request_data.get('email'))):
             user.email = request_data.get('email')
             db.session.commit()
-            responseObject = {
-                'status': 'success',
-                'data': {
-                    'username': user.username,
-                    'email': user.email
-                }
-            }
-            return Response(json.dumps(responseObject), 204, mimetype="application/json")
+            # 204 No Content: HTTP forbids a body, as documented in the spec
+            return Response(status=204)
         else:
             return Response(error_message_helper("Please Provide a valid email address."), 400,
                                 mimetype="application/json")
@@ -204,12 +198,8 @@ def update_password(username):
 
     user.set_password(new_password) # hashed inside the method
     db.session.commit()
-    responseObject = {
-            'status': 'success',
-            'Password': 'Updated.'
-    }
-
-    return Response(json.dumps(responseObject), 204, mimetype="application/json")
+    # 204 No Content: HTTP forbids a body, as documented in the spec
+    return Response(status=204)
         
 
 def delete_user(username):
