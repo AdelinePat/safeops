@@ -24,7 +24,7 @@ ENV SERVER_IP=0.0.0.0
 
 # Liveness probe: GET / answers 200 as long as the Flask process serves requests (busybox wget ships with alpine)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget -qO /dev/null http://127.0.0.1:5000/ || exit 1
+  CMD ["/bin/sh", "-c", "wget -qO /dev/null http://127.0.0.1:5000/ || exit 1"]
 
 USER ${UID}:${UID}
 ENTRYPOINT ["python"]

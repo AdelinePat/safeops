@@ -2,6 +2,9 @@ name: Mirror personal repository to school repository
 
 on:
   push:
+    # mirror only on main while creating the other pipeline and avoid N mirroring for nothing 
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:

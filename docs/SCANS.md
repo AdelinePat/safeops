@@ -18,13 +18,15 @@ and bump it in a `chore/` PR so everyone scans with the same version.
 Output: `reports/trivy-YYYY-MM-DD_HH-MM.txt`, **committed** (deliverable).
 
 ```bash
+TRIVY_VERSION=0.77.0
+
 DATE=$(date +%F_%H-%M)
 
 docker run --rm \
   -v "$PWD:/src" \
   -v trivy-cache:/root/.cache/ \
   -w /src \
-  aquasec/trivy:0.77.0 \
+  aquasec/trivy:${TRIVY_VERSION} \
   fs \
     --scanners vuln,misconfig,secret \
     --format table \
@@ -37,10 +39,12 @@ docker run --rm \
 Output: `scan-output/semgrep.sarif`, not committed.
 
 ```bash
+SEMGREP_VERSION=1.188.0
+
 mkdir -p scan-output
 
 docker run --rm -v "$PWD:/src" -w /src \
-  semgrep/semgrep:1.188.0 \
+  semgrep/semgrep:${SEMGREP_VERSION} \
   semgrep scan \
     --config auto \
     --config ./.semgrep \
@@ -52,11 +56,6 @@ docker run --rm -v "$PWD:/src" -w /src \
 
 Add `--config ./.semgrep` once custom rules exist in that folder.
 
-## Run hadolint
-```bash
-docker run --rm -i hadolint/hadolint hadolint --failure-threshold warning - < Dockerfile
-```
-
 ## Gitleaks (secrets)
 
 Output: `scan-output/gitleaks.json`, not committed. Secrets are redacted.
@@ -64,6 +63,8 @@ Output: `scan-output/gitleaks.json`, not committed. Secrets are redacted.
 Working tree only:
 
 ```bash
+GITLEAKS_VERSION=8.30.1
+
 mkdir -p scan-output
 
 docker run --rm \
@@ -76,9 +77,13 @@ docker run --rm \
 Full git history (a secret removed from the code can still live in history):
 
 ```bash
+GITLEAKS_VERSION=8.30.1
+
+mkdir -p scan-output
+
 docker run --rm \
   -v "$PWD:/repo" \
-  ghcr.io/gitleaks/gitleaks:v8.30.1 \
+  ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION} \
   git /repo --redact --verbose \
   --report-format json --report-path /repo/scan-output/gitleaks-history.json
 ```
@@ -88,7 +93,8 @@ docker run --rm \
 Available once a Dockerfile exists (containerization phase). Output: terminal only.
 
 ```bash
-docker run --rm -i hadolint/hadolint:2.16.1 hadolint --failure-threshold warning - < Dockerfile
+HADOLINT_VERSION=2.16.1
+docker run --rm -i hadolint/hadolint:v${HADOLINT_VERSION} hadolint --failure-threshold warning - < Dockerfile
 ```
 
 ## Tool versions
