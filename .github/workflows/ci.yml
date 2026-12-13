@@ -1,12 +1,3 @@
-# ci.yml
-# on: [pull_request, push to main]
-# jobs:
-#   if: github.repository == 'AdelinePat/safeops'
-#   static:  { uses: ./.github/workflows/_scan-static.yml }
-#   image:   { uses: ./.github/workflows/_build-scan-image.yml }
-#   dast:    { needs: image, if: base_ref == main, uses: ./.github/workflows/_dast.yml }
-#   gate:    { needs: [static, image, dast] }   # the only required check
-
 name: ci
 
 on:
@@ -29,3 +20,14 @@ jobs:
       contents: read
       security-events: write
     uses: ./.github/workflows/_build-scan-image.yml
+  dast:    
+    # while we build the pipeline, runs on every push. Later: add
+    # `&& github.base_ref == 'main'` when the trigger becomes pull_request
+    # needs: image
+    if: github.repository == 'AdelinePat/safeops'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_dast.yml
+  # gate:
+  #   if: github.repository == 'AdelinePat/safeops'
+  #   needs: [static, image, dast]   # the only required check
