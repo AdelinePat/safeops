@@ -138,9 +138,11 @@ SECRET_KEY=your_generated_secret_key
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=your_admin_password
 DEMO_PASSWORD=your_demo_password
+ENVIRONMENT=production
+SERVER_IP=127.0.0.1
 ```
 
-Compose refuses to start if `SECRET_KEY` or `ADMIN_PASSWORD` is missing, and the app refuses to start if they are too short. `ENVIRONMENT` and `SERVER_IP` are set by the Dockerfile and Compose: do not put them in `.env`.
+Compose refuses to start if `SECRET_KEY` or `ADMIN_PASSWORD` is missing, and the app refuses to start if they are too short. `ENVIRONMENT` and `SERVER_IP` in `.env` only apply when running `app.py` directly: the containers keep the values set by the Dockerfile and Compose.
 
 **Important:** Keep your .env file secret. Never commit it or share these values publicly.
 
