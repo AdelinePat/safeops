@@ -50,10 +50,11 @@ jobs:
 
       - name: Reset database and log in
         run: |
-          curl -fs "$APP_URL/createdb" > /dev/null
-          TOKEN=$(curl -fs -X POST "$APP_URL/users/v1/login" \
-            -H "Content-Type: application/json" \
-            -d '{"username":"$ADMIN_USERNAME","password":"$ADMIN_PASSWORD"}' | jq -r '.auth_token')
+          TOKEN=$(jq -n --arg u "$ADMIN_USERNAME" --arg p "$ADMIN_PASSWORD" \
+          '{username:$u,password:$p}' \
+          | curl -fs -X POST "$APP_URL/users/v1/login" \
+              -H "Content-Type: application/json" -d @- \
+          | jq -r '.auth_token')
           if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
             echo "Login failed"
             exit 1
