@@ -1,6 +1,6 @@
 import jsonschema
 
-from api_views.users import token_validator, error_message_helper
+from api_views.users import token_validator, error_message_helper, get_current_user
 from config import db
 from api_views.json_schemas import *
 from flask import jsonify, Response, request, json
@@ -9,8 +9,11 @@ from models.books_model import Book
 
 
 def get_all_books():
-    return_value = jsonify({'Books': Book.get_all_books()})
-    return return_value
+    user, error = get_current_user()
+    if error:
+        return error
+    books = Book.query.all() if user.admin else Book.query.filter_by(user_id=user.id).all()
+    return jsonify({'Books': [book.json() for book in books]})
 
 
 def add_new_book():

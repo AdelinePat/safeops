@@ -11,7 +11,8 @@ services:
       target: /vampi/database
   environment:
     SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
-  networks: [prod]
+    ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
 
  # Development environment
  vampi-dev:
@@ -28,17 +29,14 @@ services:
       target: /vampi/database
   environment:
     SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+    ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+    DEMO_PASSWORD: ${DEMO_PASSWORD:-}
     ENVIRONMENT: development
     PYTHONDONTWRITEBYTECODE: 1
     tokentimetolive: 300
   command: ["-m", "uvicorn", "app:vuln_app",
           "--host=0.0.0.0", "--port=5000", "--reload"]
-  networks: [dev]
-
-# One network per service: prod and dev cannot reach each other
-networks:
-  prod:
-  dev:
 
 volumes:
   sqlite-db-dev:

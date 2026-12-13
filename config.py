@@ -8,6 +8,9 @@ from connexion.options import SwaggerUIOptions
 from dotenv import load_dotenv
 load_dotenv()
 
+# single source of truth for the environment: anything other than 'development' is treated as production
+IS_DEVELOPMENT = os.getenv('ENVIRONMENT', 'production') == 'development'
+
 vuln_app = connexion.App(__name__, specification_dir='./openapi_specs')
 
 SQLALCHEMY_DATABASE_URI = 'sqlite:///' + os.path.join(vuln_app.app.root_path, 'database/database.db')
@@ -31,6 +34,4 @@ def custom_problem_handler(request, error):
 vuln_app.add_error_handler(ProblemException, custom_problem_handler)
 
 # Swagger UI (/ui/) and the raw spec (/openapi.json) only in development
-env = os.getenv('ENVIRONMENT', 'production')  # "development" or "production"
-is_dev = env == 'development'
-vuln_app.add_api('openapi3.yml', swagger_ui_options=SwaggerUIOptions(swagger_ui=is_dev, serve_spec=is_dev))
+vuln_app.add_api('openapi3.yml', swagger_ui_options=SwaggerUIOptions(swagger_ui=IS_DEVELOPMENT, serve_spec=IS_DEVELOPMENT))

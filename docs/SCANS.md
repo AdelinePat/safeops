@@ -58,8 +58,9 @@ docker run --rm \
   -v "$PWD:/work" -w /work \
   aquasec/trivy:${TRIVY_VERSION} \
   image \
-    --scanners vuln,secret \
-    --severity CRITICAL \
+    --scanners vuln,misconfig,secret \
+    --severity HIGH,CRITICAL \
+    --image-config-scanners secret \
     --ignore-unfixed \
     --exit-code 1 \
     --format table \
@@ -154,7 +155,7 @@ until curl -fs -o /dev/null "$APP_URL/"; do sleep 2; done
 curl -fs "$APP_URL/createdb" > /dev/null
 TOKEN=$(curl -fs -X POST "$APP_URL/users/v1/login" \
   -H "Content-Type: application/json" \
-  -d '{"username":"name1","password":"pass1"}' | jq -r '.auth_token')
+  -d '{"username":"admin","password":"pass1"}' | jq -r '.auth_token')
 
 # 4. Run ZAP, sending the token on every request
 mkdir -p scan-output

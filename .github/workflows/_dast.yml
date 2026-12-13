@@ -8,6 +8,8 @@ env:
   ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
   APP_URL: http://127.0.0.1:5001
   COMPOSE: docker compose -f docker-compose.yaml -f docker-compose.dast.yaml
+  ADMIN_USERNAME: admin
+  ADMIN_PASSWORD: admin-password
 
 jobs:
   zap:
@@ -48,10 +50,11 @@ jobs:
 
       - name: Reset database and log in
         run: |
-          curl -fs "$APP_URL/createdb" > /dev/null
-          TOKEN=$(curl -fs -X POST "$APP_URL/users/v1/login" \
-            -H "Content-Type: application/json" \
-            -d '{"username":"name1","password":"pass1"}' | jq -r '.auth_token')
+          TOKEN=$(jq -n --arg u "$ADMIN_USERNAME" --arg p "$ADMIN_PASSWORD" \
+          '{username:$u,password:$p}' \
+          | curl -fs -X POST "$APP_URL/users/v1/login" \
+              -H "Content-Type: application/json" -d @- \
+          | jq -r '.auth_token')
           if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
             echo "Login failed"
             exit 1
