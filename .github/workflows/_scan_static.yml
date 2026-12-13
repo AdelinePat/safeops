@@ -109,11 +109,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run Hadolint
+      - name: Run Hadolint  # hadolint image tag has a v prefix
         run: |
           mkdir -p scan-output
           docker run --rm -v "$PWD:/src" -w /src \
-            hadolint/hadolint:${HADOLINT_VERSION} \
+            hadolint/hadolint:v${HADOLINT_VERSION} \
             hadolint \
               --failure-threshold warning \
               --format sarif \

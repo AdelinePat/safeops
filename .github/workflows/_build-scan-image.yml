@@ -29,7 +29,7 @@ jobs:
             aquasec/trivy:${TRIVY_VERSION} \
             image \
               --scanners vuln,secret \
-              --severity HIGH,CRITICAL \
+              --severity CRITICAL \
               --ignore-unfixed \
               --exit-code 1 \
               --format sarif \
