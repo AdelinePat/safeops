@@ -29,7 +29,8 @@ class User(db.Model):
         self.admin = admin
 
     def __repr__(self):
-        return f'{{"username": "{self.username}", "email": "{self.email}"}}'
+        # for logs and debugging only, never used as a response; no email (personal data)
+        return f"<User id={self.id} username={self.username!r}>"
 
     def set_password(self, password):
         self.password = generate_password_hash(password)

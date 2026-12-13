@@ -18,7 +18,8 @@ class Book(db.Model):
         self.user_id = user_id
 
     def __repr__(self):
-        return f"<User(book_title={self.book_title}, user={self.user})>"
+        # for logs and debugging only; never includes the secret
+        return f"<Book id={self.id} title={self.book_title!r} user_id={self.user_id}>"
 
     def json(self):
         return {'book_title': self.book_title, 'user': self.user.username}
