@@ -1,0 +1,152 @@
+# CI/CD pipeline
+
+This document describes what the GitHub Actions pipeline runs, when it runs, and why it is built this way. Tool versions and local scan commands are in [SCANS.md](SCANS.md). Findings are tracked in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+
+## 1. Overview
+
+**Workflow:** GitHub flow. There is one long-lived branch, `main`, which is protected. Every change reaches it through a pull request (PR) that needs one approval from someone else. There is no `develop` or release branch.
+
+**Pipeline:** one entry workflow, `.github/workflows/ci.yaml`, which calls four reusable workflows:
+
+```mermaid
+flowchart LR
+    static["static<br/>(semgrep, trivy-fs, gitleaks, hadolint)"]
+    build["build<br/>(build image once, export as artifact)"]
+    scan["image-scan<br/>(Trivy on the image)"]
+    dast["dast<br/>(ZAP API scan)"]
+    build --> scan
+    build --> dast
+```
+
+| Reusable workflow  | Job(s)                                        | Role                                                                         |
+| ------------------ | --------------------------------------------- | ---------------------------------------------------------------------------- |
+| `_scan-static.yml` | `semgrep`, `trivy-fs`, `gitleaks`, `hadolint` | Static analysis of the repository. No image needed.                          |
+| `_build-image.yml` | `build`                                       | Builds the image once and uploads it as a workflow artifact.                 |
+| `_scan-image.yml`  | image scan job                                | Loads the artifact and scans it with `Trivy`.                                |
+| `_dast.yml`        | `zap`                                         | Loads the artifact, starts the app with Docker Compose, runs ZAP against it. |
+
+`static` and `build` start in parallel. `image-scan` and `dast` wait for `build` and then run in parallel.
+
+## 2. What runs when
+
+| Event                                                 | Workflow  | Jobs                                                          |
+| ----------------------------------------------------- | --------- | ------------------------------------------------------------- |
+| Push to a feature branch, no PR                       | none      | nothing (see D1)                                              |
+| PR targeting `main` (opened, and on every new commit) | `ci.yaml` | `static`, `build`, `image-scan`, `dast`                       |
+| Push to `main` (the merge)                            | `ci.yaml` | `static`, `build`, `image-scan`, `dast`                       |
+| Manual run (`workflow_dispatch`)                      | `ci.yaml` | `static`, `build`, `image-scan`, `dast`, on the chosen branch |
+| Any event on a fork or on the school mirror           | none      | everything skipped (see D4)                                   |
+
+Since `main` only receives merged PRs, the run on `main` is not a second review. It gives a baseline: GitHub Code Scanning compares PR alerts to the results of the default branch, so without it every alert would look new.
+
+### What each job checks, and when it fails the job
+
+| Job          | Tool                            | Scope                              | Fails the job when                  |
+| ------------ | ------------------------------- | ---------------------------------- | ----------------------------------- |
+| `semgrep`    | Semgrep + `.semgrep/` rules     | Source code                        | a finding of severity ERROR         |
+| `trivy-fs`   | Trivy (vuln, misconfig, secret) | Repository files                   | a fixable HIGH or CRITICAL finding  |
+| `gitleaks`   | Gitleaks                        | Full git history                   | any leak found                      |
+| `hadolint`   | Hadolint                        | Dockerfile                         | a warning or worse                  |
+| `image-scan` | Trivy (vuln, secret)            | Built image                        | a fixable CRITICAL finding          |
+| `dast`       | OWASP ZAP API scan              | Running app, from the OpenAPI spec | the scan cannot run (see section 5) |
+
+Static results are uploaded as SARIF to the GitHub Security tab, one category per tool. ZAP reports are uploaded as a workflow artifact (14 days) and added to the run summary.
+
+These thresholds are the CI ones. The commands in [SCANS.md](SCANS.md) are for local runs while fixing a finding and are less strict on purpose (no exit code, no severity filter for Trivy).
+
+## 3. Decisions and trade-offs
+
+### D1: PR-only triggers, no scan on feature branch pushes
+
+**Decision:** the pipeline runs on PRs to `main` and on pushes to `main`. A push to a feature branch without a PR runs nothing.
+
+**Options considered:**
+
+1. Pipeline for PRs only (chosen).
+2. Add a second workflow (`ci-branches.yml`) running `static` on every push outside `main`, to catch issues earlier.
+
+**Why we chose option 1:**
+
+- **It would not prevent exposure.** Every commit is mirrored to the school repository. A secret found by a branch-push scan is already on two remotes and must be rotated anyway. The scan would only tell us sooner.
+- **The early-feedback need is already covered locally.** The pre-commit hooks already run Gitleaks and `detect-private-key` before a commit exists (see [SECURITY.md](../SECURITY.md), mechanism 4). That is cheaper and earlier than any CI run.
+- **Duplication.** Once a PR is open, each commit would trigger `static` twice (branch push and `pull_request`) for the same code, and two trigger files would need to stay in sync.
+- **Only the PR run can be enforced.** Branch protection requires checks from the PR run. A push-time scan would be informational only.
+- **The window is short.** In GitHub flow a branch exists to become a PR. Opening a draft PR early gives the same feedback from `ci.yaml`, with no extra workflow.
+
+**Trade-off we accept:** someone who pushes a branch without opening a PR gets no automated feedback until the PR exists. Local hooks are the only control until then, and they can be skipped with `--no-verify` (see the limitation in [SECURITY.md](../SECURITY.md)). CI is the control that cannot be skipped.
+
+**Revisit if:** the team grows, runner minutes stop being a constraint, or branches start living long without PRs.
+
+### D2: Build the image once, scan and test the same artifact
+
+**Decision:** `build` creates the image, exports it with `docker save`, and uploads it as an artifact. `image-scan` and `dast` download it and `docker load` it. Docker Compose in the DAST job runs with `--no-build`, so it fails if the image is missing instead of silently rebuilding.
+
+**Why:**
+
+- **Same bytes.** Trivy and ZAP check exactly the same image, not two builds that could differ (unpinned packages, a moving base tag).
+- **Less compute.** One build instead of two.
+- **Ready for publishing.** Later we can promote this same image to GHCR instead of rebuilding it.
+
+**Measured effect:** total run time went from 1m37 (two parallel builds) to 2m02 (build, transfer, then scans). We save compute minutes, not waiting time: the old layout built in parallel, the new one adds a serial step and the artifact transfer. We keep the change for the guarantee above. The time gap should shrink as the build gets heavier.
+
+### D3: No gate job, required checks listed individually
+
+**Decision:** branch protection lists each required job by name. There is no aggregating `gate` job.
+
+**Why:** the pipeline decides what runs from its triggers and conditions. A job that is skipped because its condition was not met is not a failure, and GitHub counts a skipped required check as passing. A gate that fails on skipped jobs would contradict that, and a gate that tolerates skips adds a job and a rule for little value.
+
+**Consequence:** `build` must be in the required list. Without it, `build` failing would skip `image-scan` and `dast`, those skips would count as passing, and a PR with a broken build could be merged.
+
+**Cost:** if a job is renamed, the required check must be renamed in the ruleset too. A gate job would have hidden that.
+
+### D4: Repository guard, nothing runs on the school mirror
+
+**Decision:** `static` and `build` have `if: github.repository == 'AdelinePat/safeops'`. `image-scan` and `dast` inherit it through `needs: build`.
+
+**Why:** an action mirrors every commit to the school repository, which uses self-hosted runners. The condition is evaluated by GitHub before any runner is assigned, so the jobs show as skipped and nothing executes on the school infrastructure.
+
+**Risk:** the guard compares a hard-coded repository name. If the repository is renamed or transferred, every job is skipped and, as D3 says, skipped checks count as passing. The guard must be updated with the name (see section 5).
+
+### D5: Pinned versions and action SHAs
+
+**Decision:**
+
+- Third-party actions are pinned to a full commit SHA, with the version in a comment.
+- Scanner images are pinned to an exact version (Semgrep, Trivy, Gitleaks, Hadolint), and the ZAP image to a digest.
+- Workflow `permissions` default to `contents: read`. `security-events: write` is granted only to jobs that upload SARIF.
+- Checkouts use `persist-credentials: false`.
+
+**Why:** a moving tag in a security pipeline is a supply chain risk and makes results impossible to reproduce. This is also finding #23 in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+
+**Maintenance cost:** scanner versions are written in the workflow files and in [SCANS.md](SCANS.md). They must be bumped together, in a `chore/` PR.
+
+## 4. Required checks
+
+These names go in the branch protection ruleset for `main` (see [CONTRIBUTING.md](../CONTRIBUTING.md#6-branch-protection-rules)). A called workflow's check is named `<caller job> / <called job>`:
+
+| Required check      |
+| ------------------- |
+| `static / semgrep`  |
+| `static / trivy-fs` |
+| `static / gitleaks` |
+| `static / hadolint` |
+| `build / build`     |
+| `image-scan / scan` |
+| `dast / zap`        |
+
+A check only appears in the ruleset's search box after it has run once, so open a PR first, then add them. Copy the exact names from the checks list of that PR.
+
+## 5. Known limitations and future work
+
+- **DAST does not block on findings.** ZAP runs with `-I`, so warnings do not fail the job. The `dast` check proves the app started, the token was accepted and the scan completed. It does not prove the API has no findings. Open findings #32 to #34 in [SECURITY_AUDIT.md](SECURITY_AUDIT.md) come from ZAP. Next step: define which ZAP rules must fail the build.
+- **No publishing yet.** Planned: a final job that pushes the image to GHCR, tagged with the commit SHA, only on `main` and only if every check passed.
+- **No scan on pushes to feature branches** (D1). Revisit if the team grows.
+- **Hard-coded repository name** in the guard (D4). Update it if the repository is renamed or moved.
+- **Scanner versions are duplicated** between workflows and [SCANS.md](SCANS.md) (D5).
+- **Draft PRs run the full pipeline.** We could skip the heavy jobs on drafts if runner cost becomes a concern.
+
+## 6. Related docs
+
+- [Scanning tools, versions and thresholds: SCANS.md](SCANS.md)
+- [Findings from scans: SECURITY_AUDIT.md](SECURITY_AUDIT.md)
+- [Security mechanisms: SECURITY.md](../SECURITY.md)
