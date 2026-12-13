@@ -3,9 +3,11 @@ name: scan-static
 on:
   workflow_call:
 
-env:
-  SEMGREP_VERSION: 1.188.0   # same as docs/SCANS.md
-
+env:  # same as docs/SCANS.md
+  SEMGREP_VERSION: 1.188.0  
+  TRIVY_VERSION: 0.77.0
+  GITLEAKS_VERSION: 8.30.1
+  
 jobs:
   semgrep:
     runs-on: ubuntu-latest
@@ -36,3 +38,62 @@ jobs:
         with:
           sarif_file: scan-output/semgrep.sarif
           category: semgrep
+
+  trivy-fs:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Trivy (filesystem)
+        run: |
+          mkdir -p scan-output
+          docker run --rm -v "$PWD:/src" -w /src \
+            aquasec/trivy:${TRIVY_VERSION} \
+            fs \
+              --scanners vuln,misconfig,secret \
+              --severity HIGH,CRITICAL \
+              --ignore-unfixed \
+              --exit-code 1 \
+              --format sarif \
+              --output scan-output/trivy-fs.sarif \
+              .
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: scan-output/trivy-fs.sarif
+          category: trivy-fs
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0              # full history, otherwise the scan is useless
+          persist-credentials: false
+
+      - name: Run Gitleaks (full history)
+        run: |
+          mkdir -p scan-output
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:/repo" \
+            ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION} \
+            git /repo --redact --verbose \
+            --report-format sarif \
+            --report-path /repo/scan-output/gitleaks.sarif
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: scan-output/gitleaks.sarif
+          category: gitleaks
