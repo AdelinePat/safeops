@@ -1,0 +1,5 @@
+[allowlist]
+description = "Ignore local environment files"
+paths = [
+    '''(^|/)\.env$''',
+]
