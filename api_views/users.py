@@ -112,16 +112,14 @@ def login_user():
                 return Response(error_message_helper("Username or Password Incorrect!"), 200,
                                 mimetype="application/json")
             
-    except jsonschema.exceptions.ValidationError as exc:
-        return Response(error_message_helper(exc.message), 400, mimetype="application/json")
-    except:
-        return Response(error_message_helper("An error occurred!"), 200, mimetype="application/json")
+    except jsonschema.exceptions.ValidationError:
+        return Response(error_message_helper("Please provide a proper JSON body."), 400, mimetype="application/json")
 
 def token_validator(auth_header):
     if auth_header:
         try:
             auth_token = auth_header.split(" ")[1]
-        except:
+        except IndexError:  # header without a space, e.g. "Bearer" alone
             auth_token = ""
     else:
         auth_token = ""
@@ -155,32 +153,33 @@ def get_admin_user():
     return user, None
 
 
+def get_own_account(username):
+    # the {username} of the URL must be the caller's own: any other account answers like a missing one
+    user, error = get_current_user()
+    if error:
+        return None, error
+    if username != user.username:
+        return None, Response(error_message_helper("User not found"), 404, mimetype="application/json")
+    return user, None
+
+
 def update_email(username):
     request_data = request.get_json()
     try:
         jsonschema.validate(request_data, update_email_schema)
-    except:
+    except jsonschema.exceptions.ValidationError:
         return Response(error_message_helper("Please provide a proper JSON body."), 400, mimetype="application/json")
-    resp = token_validator(request.headers.get('Authorization'))
-    if "error" in resp:
-        return Response(error_message_helper(resp), 401, mimetype="application/json")
-    else:
-        user = User.query.filter_by(username=resp['sub']).first()
-        regex = '^[a-z0-9]+[\._]?[a-z0-9]+[@]\w+[.]\w{2,3}$'
-        if (re.search(regex, request_data.get('email'))):
-            user.email = request_data.get('email')
-            db.session.commit()
-            responseObject = {
-                'status': 'success',
-                'data': {
-                    'username': user.username,
-                    'email': user.email
-                }
-            }
-            return Response(json.dumps(responseObject), 204, mimetype="application/json")
-        else:
-            return Response(error_message_helper("Please Provide a valid email address."), 400,
-                                mimetype="application/json")
+    user, error = get_own_account(username)
+    if error:
+        return error
+    regex = r'^[a-z0-9]+[\._]?[a-z0-9]+[@]\w+[.]\w{2,3}$'
+    if not re.search(regex, request_data.get('email')):
+        return Response(error_message_helper("Please Provide a valid email address."), 400,
+                        mimetype="application/json")
+    user.email = request_data.get('email')
+    db.session.commit()
+    # 204 No Content: HTTP forbids a body, as documented in the spec
+    return Response(status=204)
 
 
 def update_password(username):
@@ -189,10 +188,10 @@ def update_password(username):
         jsonschema.validate(request_data, update_password_schema)
     except jsonschema.exceptions.ValidationError:
         return Response(error_message_helper("Please provide a proper JSON body."), 400, mimetype="application/json")
-    
-    resp = token_validator(request.headers.get('Authorization'))
-    if "error" in resp:
-        return Response(error_message_helper(resp), 401, mimetype="application/json")
+
+    user, error = get_own_account(username)
+    if error:
+        return error
 
     old_password = request_data.get('old_password')
     new_password = request_data.get('password')
@@ -200,18 +199,13 @@ def update_password(username):
     if not old_password or not new_password:
         return Response(error_message_helper("Malformed Data"), 400, mimetype="application/json")
 
-    user = User.query.filter_by(username=resp['sub']).first()
-    if not user or not user.check_password(old_password):
+    if not user.check_password(old_password):
         return Response(error_message_helper("Wrong credentials"), 401, mimetype="application/json")
 
     user.set_password(new_password) # hashed inside the method
     db.session.commit()
-    responseObject = {
-            'status': 'success',
-            'Password': 'Updated.'
-    }
-
-    return Response(json.dumps(responseObject), 204, mimetype="application/json")
+    # 204 No Content: HTTP forbids a body, as documented in the spec
+    return Response(status=204)
         
 
 def delete_user(username):

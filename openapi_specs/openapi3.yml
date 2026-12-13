@@ -61,9 +61,6 @@ paths:
                   help:
                     type: string
                     example: 'VAmPI is a vulnerable on purpose API. It was created in order to evaluate the efficiency of third party tools in identifying vulnerabilities in APIs but it can also be used in learning/teaching purposes.'
-                  vulnerable:
-                    type: number
-                    example: 1
   /users/v1:
     get:
       security:
@@ -192,15 +189,22 @@ paths:
           application/json:
             schema:
               type: object
+              required: [username, password, email]
               properties:
                 username:
                   type: string
+                  minLength: 1
+                  maxLength: 128
                   example: 'name1'
                 password:
                   type: string
+                  minLength: 1
+                  maxLength: 128
                   example: 'pass1'
                 email:
                   type: string
+                  minLength: 1
+                  maxLength: 128
                   example: 'user@tempmail.com'
         required: true
       responses:
@@ -234,12 +238,17 @@ paths:
           application/json:
             schema:
               type: object
+              required: [username, password]
               properties:
                 username:
                   type: string
+                  minLength: 1
+                  maxLength: 128
                   example: 'name1'
                 password:
                   type: string
+                  minLength: 1
+                  maxLength: 128
                   example: 'pass1'
         required: true
       responses:
@@ -480,9 +489,12 @@ paths:
           application/json:
             schema:
               type: object
+              required: [email]
               properties:
                 email:
                   type: string
+                  minLength: 1
+                  maxLength: 128
                   example: 'mail3@mail.com'
         required: true
       responses:
@@ -517,6 +529,20 @@ paths:
                   message:
                     type: string
                     example: 'Invalid token. Please log in again.'
+        '404':
+          description: User not found (or not yours)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: ['fail']
+                    example: 'fail'
+                  message:
+                    type: string
+                    example: 'User not found'
   /users/v1/{username}/password:
     put:
       security:
@@ -540,9 +566,17 @@ paths:
           application/json:
             schema:
               type: object
+              required: [old_password, password]
               properties:
+                old_password:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  example: 'pass1'
                 password:
                   type: string
+                  minLength: 1
+                  maxLength: 128
                   example: 'pass4'
         required: true
       responses:
@@ -577,6 +611,20 @@ paths:
                   message:
                     type: string
                     example: 'Invalid token. Please log in again.'
+        '404':
+          description: User not found (or not yours)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: ['fail']
+                    example: 'fail'
+                  message:
+                    type: string
+                    example: 'User not found'
   /books/v1:
     get:
       security:
@@ -641,12 +689,17 @@ paths:
           application/json:
             schema:
               type: object
+              required: [book_title, secret]
               properties:
                 book_title:
                   type: string
+                  minLength: 1
+                  maxLength: 128
                   example: 'book99'
                 secret:
                   type: string
+                  minLength: 1
+                  maxLength: 128
                   example: 'pass1secret'
         required: true
       responses:
