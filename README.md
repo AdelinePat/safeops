@@ -18,22 +18,22 @@ books (title + private secret). Only the owner can read a book's secret.
 
 ## 2. Tech stack
 
-| Layer          | Technology                                                                    | Source                         |
-| -------------- | ----------------------------------------------------------------------------- | ------------------------------ |
-| Language       | Python 3.12.16 (Alpine image)                                                 | Dockerfile                     |
-| Framework      | Flask 3.1.3 + Connexion 3.4.0, served by uvicorn (ASGI)                       | requirements.txt               |
-| Validation     | jsonschema 4.26.0 (request bodies)                                            | requirements.txt               |
-| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/` (dev only)     | config.py                      |
-| ORM / DB       | Flask-SQLAlchemy 3.1.1 / SQLAlchemy 2.0.59, SQLite file `database/database.db` | config.py                      |
-| Auth           | JWT via PyJWT 2.15.1                                                          | requirements.txt               |
-| Runtime config | env vars `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`, loaded from `.env` by python-dotenv 1.2.4 | config.py, app.py, Dockerfile  |
-| Packaging      | Single-stage Dockerfile, Docker Compose (production + development services, one network each) | repo root |
+| Layer          | Technology                                                                                                      | Source                        |
+| -------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Language       | Python 3.12.16 (Alpine image)                                                                                   | Dockerfile                    |
+| Framework      | Flask 3.1.3 + Connexion 3.4.0, served by uvicorn (ASGI)                                                         | requirements.txt              |
+| Validation     | jsonschema 4.26.0 (request bodies)                                                                              | requirements.txt              |
+| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/` (dev only)                                       | config.py                     |
+| ORM / DB       | Flask-SQLAlchemy 3.1.1 / SQLAlchemy 2.0.59, SQLite file `database/database.db`                                  | config.py                     |
+| Auth           | JWT via PyJWT 2.15.1                                                                                            | requirements.txt              |
+| Runtime config | env vars `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`, loaded from `.env` by python-dotenv 1.2.4 | config.py, app.py, Dockerfile |
+| Packaging      | Single-stage Dockerfile, Docker Compose (production + development services, one network each)                   | repo root                     |
 
 ## 3. Components
 
 | Component              | Role                                                                                                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app.py`               | Entrypoint. Reads `SERVER_IP` and starts uvicorn on port 5000 (no interactive debugger exists under ASGI)                                         |
+| `app.py`               | Entrypoint. Reads `SERVER_IP` and starts uvicorn on port 5000 (no interactive debugger exists under ASGI)                                        |
 | `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY` (required, 32+ characters), error handler, loads the OpenAPI spec                          |
 | `openapi_specs/`       | API definition, routes are generated from it                                                                                                     |
 | `api_views/`           | Route handlers: `main.py` (home, `/createdb`), `users.py` (auth, users, JWT check), `books.py` (books), `json_schemas.py` (request body schemas) |
@@ -44,22 +44,22 @@ books (title + private secret). Only the owner can read a book's secret.
 
 ## 4. Endpoints
 
-| **Action** |           **Path**            |                    **Details**                     |
-| :--------: | :---------------------------: | :------------------------------------------------: |
-|    GET     |           /createdb           | Creates and populates the database with dummy data |
-|    GET     |               /               |                     VAmPI home                     |
-|    GET     |              /me              |        Displays the user that is logged in         |
-|    GET     |           /users/v1           |     Displays all users with basic information      |
-|    GET     |       /users/v1/\_debug       |         Displays all details for all users         |
-|    POST    |      /users/v1/register       |                 Register new user                  |
-|    POST    |        /users/v1/login        |                   Login to VAmPI                   |
-|    GET     |     /users/v1/{username}      |             Displays user by username              |
-|   DELETE   |     /users/v1/{username}      |       Deletes user by username (Only Admins)       |
-|    PUT     |  /users/v1/{username}/email   |            Update a single users email             |
-|    PUT     | /users/v1/{username}/password |               Update users password                |
-|    GET     |           /books/v1           |                Retrieves all books                 |
-|    POST    |           /books/v1           |                    Add new book                    |
-|    GET     |       /books/v1/{book}        |     Retrieves book by title along with secret      |
+| **Action** | **Path**                        | **Details**                                        |
+| ---------- | ------------------------------- | -------------------------------------------------- |
+| GET        | `/createdb`                     | Creates and populates the database with dummy data |
+| GET        | `/`                             | VAmPI home                                         |
+| GET        | `/me`                           | Displays the user that is logged in                |
+| GET        | `/users/v1`                     | Displays all users with basic information          |
+| GET        | `/users/v1/\_debug`             | Displays all details for all users                 |
+| POST       | `/users/v1/register`            | Register new user                                  |
+| POST       | `/users/v1/login`               | Login to VAmPI                                     |
+| GET        | `/users/v1/{username}`          | Displays user by username                          |
+| DELETE     | `/users/v1/{username}`          | Deletes user by username (Only Admins)             |
+| PUT        | `/users/v1/{username}/email`    | Update a single users email                        |
+| PUT        | `/users/v1/{username}/password` | Update users password                              |
+| GET        | `/books/v1`                     | Retrieves all books                                |
+| POST       | `/books/v1`                     | Add new book                                       |
+| GET        | `/books/v1/{book}`              | Retrieves book by title along with secret          |
 
 ## 5. Data flow
 
@@ -128,12 +128,12 @@ SECRET_KEY=your_generated_secret_key
 
 ### Environment variables
 
-| Variable          | Default (image) | Role                                                                                       |
-| ----------------- | --------------- | ------------------------------------------------------------------------------------------ |
-| `SECRET_KEY`      | none (required) | Signs the JWTs. The app refuses to start if it is missing or shorter than 32 characters.   |
+| Variable          | Default (image) | Role                                                                                                 |
+| ----------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
+| `SECRET_KEY`      | none (required) | Signs the JWTs. The app refuses to start if it is missing or shorter than 32 characters.             |
 | `ENVIRONMENT`     | `production`    | `development` serves Swagger UI (`/ui/`) and the spec (`/openapi.json`). Any other value hides them. |
-| `SERVER_IP`       | `0.0.0.0`       | Address the server listens on (`127.0.0.1` when running `app.py` outside Docker).          |
-| `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                         |
+| `SERVER_IP`       | `0.0.0.0`       | Address the server listens on (`127.0.0.1` when running `app.py` outside Docker).                    |
+| `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                                   |
 
 ### Run both services
 
