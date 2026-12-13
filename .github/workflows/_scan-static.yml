@@ -1,0 +1,38 @@
+name: scan-static
+
+on:
+  workflow_call:
+
+env:
+  SEMGREP_VERSION: 1.188.0   # same as docs/SCANS.md
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@<sha> # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Run Semgrep
+        run: |
+          mkdir -p scan-output
+          docker run --rm -v "$PWD:/src" -w /src \
+            semgrep/semgrep:${SEMGREP_VERSION} \
+            semgrep scan \
+              --config auto \
+              --config ./.semgrep \
+              --severity ERROR \
+              --error \
+              --sarif -o scan-output/semgrep.sarif \
+              .
+
+      - name: Upload SARIF
+        if: always()   # upload even when Semgrep found something and failed the job
+        uses: github/codeql-action/upload-sarif@<sha> # v3.x.x (take the latest)
+        with:
+          sarif_file: scan-output/semgrep.sarif
+          category: semgrep

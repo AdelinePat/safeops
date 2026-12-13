@@ -1,0 +1,25 @@
+# ci.yml
+# on: [pull_request, push to main]
+# jobs:
+#   if: github.repository == 'AdelinePat/safeops'
+#   static:  { uses: ./.github/workflows/_scan-static.yml }
+#   image:   { uses: ./.github/workflows/_build-scan-image.yml }
+#   dast:    { needs: image, if: base_ref == main, uses: ./.github/workflows/_dast.yml }
+#   gate:    { needs: [static, image, dast] }   # the only required check
+
+name: ci
+
+on:
+  push:            # temporary: every push while building the pipeline
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    if: github.repository == 'AdelinePat/safeops'
+    permissions:
+      contents: read
+      security-events: write   # needed by the SARIF upload in the called workflow
+    uses: ./.github/workflows/_scan_static.yml
