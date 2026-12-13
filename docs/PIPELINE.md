@@ -22,20 +22,20 @@ flowchart LR
 | ------------------ | --------------------------------------------- | ---------------------------------------------------------------------------- |
 | `_scan-static.yml` | `semgrep`, `trivy-fs`, `gitleaks`, `hadolint` | Static analysis of the repository. No image needed.                          |
 | `_build-image.yml` | `build`                                       | Builds the image once and uploads it as a workflow artifact.                 |
-| `_scan-image.yml`  | image scan job                                | Loads the artifact and scans it with `Trivy`.                                |
+| `_scan-image.yml`  | image scan job                                | Loads the artifact and scans it with Trivy.                                  |
 | `_dast.yml`        | `zap`                                         | Loads the artifact, starts the app with Docker Compose, runs ZAP against it. |
 
 `static` and `build` start in parallel. `image-scan` and `dast` wait for `build` and then run in parallel.
 
 ## 2. What runs when
 
-| Event                                                 | Workflow  | Jobs                                                          |
-| ----------------------------------------------------- | --------- | ------------------------------------------------------------- |
-| Push to a feature branch, no PR                       | none      | nothing (see D1)                                              |
-| PR targeting `main` (opened, and on every new commit) | `ci.yaml` | `static`, `build`, `image-scan`, `dast`                       |
-| Push to `main` (the merge)                            | `ci.yaml` | `static`, `build`, `image-scan`, `dast`                       |
-| Manual run (`workflow_dispatch`)                      | `ci.yaml` | `static`, `build`, `image-scan`, `dast`, on the chosen branch |
-| Any event on a fork or on the school mirror           | none      | everything skipped (see D4)                                   |
+| Event                                                                     | Workflow  | Jobs                                                          |
+| ------------------------------------------------------------------------- | --------- | ------------------------------------------------------------- |
+| Push to a feature branch, no PR                                           | none      | nothing (see D1)                                              |
+| PR targeting `main` (opened, and on every new commit)                     | `ci.yaml` | `static`, `build`, `image-scan`, `dast`                       |
+| Push to `main` (the merge)                                                | `ci.yaml` | `static`, `build`, `image-scan`, `dast`                       |
+| Manual run (`workflow_dispatch`)                                          | `ci.yaml` | `static`, `build`, `image-scan`, `dast`, on the chosen branch |
+| Any event where `SAFEOPS_CI_ENABLED` is not `true` (school mirror, forks) | none      | everything skipped (see D4)                                   |
 
 Since `main` only receives merged PRs, the run on `main` is not a second review. It gives a baseline: GitHub Code Scanning compares PR alerts to the results of the default branch, so without it every alert would look new.
 
@@ -68,7 +68,7 @@ These thresholds are the CI ones. The commands in [SCANS.md](SCANS.md) are for l
 **Why we chose option 1:**
 
 - **It would not prevent exposure.** Every commit is mirrored to the school repository. A secret found by a branch-push scan is already on two remotes and must be rotated anyway. The scan would only tell us sooner.
-- **The early-feedback need is already covered locally.** The pre-commit hooks already run Gitleaks and `detect-private-key` before a commit exists (see [SECURITY.md](../SECURITY.md), mechanism 4). That is cheaper and earlier than any CI run.
+- **The early-feedback need is already covered locally.** The pre-commit hooks already run Gitleaks, `detect-private-key` and Semgrep before a commit exists (see [SECURITY.md](../SECURITY.md)). The Semgrep hook uses the same version, rules and severity threshold as the CI job. That is cheaper and earlier than any CI run.
 - **Duplication.** Once a PR is open, each commit would trigger `static` twice (branch push and `pull_request`) for the same code, and two trigger files would need to stay in sync.
 - **Only the PR run can be enforced.** Branch protection requires checks from the PR run. A push-time scan would be informational only.
 - **The window is short.** In GitHub flow a branch exists to become a PR. Opening a draft PR early gives the same feedback from `ci.yaml`, with no extra workflow.
@@ -99,13 +99,13 @@ These thresholds are the CI ones. The commands in [SCANS.md](SCANS.md) are for l
 
 **Cost:** if a job is renamed, the required check must be renamed in the ruleset too. A gate job would have hidden that.
 
-### D4: Repository guard, nothing runs on the school mirror
+### D4: Opt-in switch, nothing runs on the school mirror
 
-**Decision:** `static` and `build` have `if: github.repository == 'AdelinePat/safeops'`. `image-scan` and `dast` inherit it through `needs: build`.
+**Decision:** `static` and `build` have `if: vars.SAFEOPS_CI_ENABLED == 'true'`. `image-scan` and `dast` inherit it through `needs: build`. The variable is defined as a repository variable (Settings, Secrets and variables, Actions, Variables) on the GitHub repository only.
 
-**Why:** an action mirrors every commit to the school repository, which uses self-hosted runners. The condition is evaluated by GitHub before any runner is assigned, so the jobs show as skipped and nothing executes on the school infrastructure.
+**Why:** an action mirrors every commit to the school repository, which uses self-hosted runners. The mirror copies commits, not repository settings, so on the school repository the variable does not exist and the condition is `false`. The condition is evaluated by GitHub before any runner is assigned, so the jobs show as skipped and nothing executes on the school infrastructure. The default is "do nothing". The switch also survives renaming or transferring the repository, and forks do not inherit it either. A fork that wants to run the pipeline has to define the variable itself.
 
-**Risk:** the guard compares a hard-coded repository name. If the repository is renamed or transferred, every job is skipped and, as D3 says, skipped checks count as passing. The guard must be updated with the name (see section 5).
+**Risk:** the switch lives in the repository settings, not in git, so a change to it is not visible in a PR review. If the variable is deleted or changed on the main repository, every job is skipped and, as D3 says, skipped required checks count as passing. A PR where every check shows as skipped means the variable is missing.
 
 ### D5: Pinned versions and action SHAs
 
@@ -118,7 +118,7 @@ These thresholds are the CI ones. The commands in [SCANS.md](SCANS.md) are for l
 
 **Why:** a moving tag in a security pipeline is a supply chain risk and makes results impossible to reproduce. This is also finding #23 in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
 
-**Maintenance cost:** scanner versions are written in the workflow files and in [SCANS.md](SCANS.md). They must be bumped together, in a `chore/` PR.
+**Maintenance cost:** scanner versions are written in the workflow files, in [SCANS.md](SCANS.md) and, for Semgrep and Gitleaks, in `.pre-commit-config.yaml`. They must be bumped together, in a `chore/` PR.
 
 ## 4. Required checks
 
@@ -134,15 +134,15 @@ These names go in the branch protection ruleset for `main` (see [CONTRIBUTING.md
 | `image-scan / scan` |
 | `dast / zap`        |
 
-A check only appears in the ruleset's search box after it has run once, so open a PR first, then add them. Copy the exact names from the checks list of that PR.
+The names above are the ones shown in the job graph of a run in the Actions tab. A check only shows up in the ruleset's search box once it has run in the repository recently, so run the pipeline at least once before adding them.
 
 ## 5. Known limitations and future work
 
 - **DAST does not block on findings.** ZAP runs with `-I`, so warnings do not fail the job. The `dast` check proves the app started, the token was accepted and the scan completed. It does not prove the API has no findings. Open findings #32 to #34 in [SECURITY_AUDIT.md](SECURITY_AUDIT.md) come from ZAP. Next step: define which ZAP rules must fail the build.
 - **No publishing yet.** Planned: a final job that pushes the image to GHCR, tagged with the commit SHA, only on `main` and only if every check passed.
 - **No scan on pushes to feature branches** (D1). Revisit if the team grows.
-- **Hard-coded repository name** in the guard (D4). Update it if the repository is renamed or moved.
-- **Scanner versions are duplicated** between workflows and [SCANS.md](SCANS.md) (D5).
+- **The guard depends on a repository setting** (D4). If `SAFEOPS_CI_ENABLED` is deleted or not `true` on the main repository, all jobs are skipped and required checks pass. Check the variable first if a PR shows every check as skipped.
+- **Scanner versions are duplicated** between the workflows, [SCANS.md](SCANS.md) and `.pre-commit-config.yaml` (D5).
 - **Draft PRs run the full pipeline.** We could skip the heavy jobs on drafts if runner cost becomes a concern.
 
 ## 6. Related docs
