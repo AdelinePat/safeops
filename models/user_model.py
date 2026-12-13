@@ -19,7 +19,8 @@ class User(db.Model):
     email = db.Column(db.String(128), nullable=False)
     admin = db.Column(db.Boolean, nullable=False, default=False)
 
-    books = relationship("Book", order_by=Book.id, back_populates="user")
+    # deleting a user also deletes their books (no orphan book left behind)
+    books = relationship("Book", order_by=Book.id, back_populates="user", cascade="all, delete-orphan")
 
     def __init__(self, username, password, email, admin=False):
         self.username = username
@@ -97,9 +98,13 @@ class User(db.Model):
 
     @staticmethod
     def delete_user(username):
-        done = User.query.filter_by(username=username).delete()
+        user = User.query.filter_by(username=username).first()
+        if not user:
+            return False
+        # ORM delete (not a bulk query delete) so the cascade also removes the user's books
+        db.session.delete(user)
         db.session.commit()
-        return done
+        return True
 
     @staticmethod
     def init_db_users():
