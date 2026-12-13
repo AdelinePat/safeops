@@ -23,3 +23,9 @@ jobs:
       contents: read
       security-events: write   # needed by the SARIF upload in the called workflow
     uses: ./.github/workflows/_scan_static.yml
+  image:
+    if: github.repository == 'AdelinePat/safeops'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/_build-scan-image.yml
