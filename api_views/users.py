@@ -112,8 +112,8 @@ def login_user():
                 return Response(error_message_helper("Username or Password Incorrect!"), 200,
                                 mimetype="application/json")
             
-    except jsonschema.exceptions.ValidationError as exc:
-        return Response(error_message_helper(exc.message), 400, mimetype="application/json")
+    except jsonschema.exceptions.ValidationError:
+        return Response(error_message_helper("Please provide a proper JSON body."), 400, mimetype="application/json")
 
 def token_validator(auth_header):
     if auth_header:
