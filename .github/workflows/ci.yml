@@ -13,21 +13,25 @@ jobs:
     permissions:
       contents: read
       security-events: write   # needed by the SARIF upload in the called workflow
-    uses: ./.github/workflows/_scan_static.yml
-  image:
+    uses: ./.github/workflows/_scan-static.yml
+  build:
     if: github.repository == 'AdelinePat/safeops'
     permissions:
       contents: read
+    uses: ./.github/workflows/_build-image.yml
+  image-scan:
+    needs: build # should not trigger if build is not triggered
+    permissions:
+      contents: read
       security-events: write
-    uses: ./.github/workflows/_build-scan-image.yml
+    uses: ./.github/workflows/_scan-image.yml
   dast:    
     # while we build the pipeline, runs on every push. Later: add
     # `&& github.base_ref == 'main'` when the trigger becomes pull_request
-    # needs: image
-    if: github.repository == 'AdelinePat/safeops'
+    needs: build
     permissions:
       contents: read
     uses: ./.github/workflows/_dast.yml
   # gate:
   #   if: github.repository == 'AdelinePat/safeops'
-  #   needs: [static, image, dast]   # the only required check
+  #   needs: [static, image-scan, dast]

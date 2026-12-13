@@ -1,4 +1,4 @@
-name: build-scan-image
+name: scan-image
 
 on:
   workflow_call:
@@ -7,18 +7,18 @@ env:
   TRIVY_VERSION: 0.77.0   # same as docs/SCANS.md
 
 jobs:
-  build-and-scan:
+  scan:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
+          name: vampi-image
 
-      - name: Build image
-        run: docker build -t vampi:ci .
+      - name: Load image
+        run: docker load < vampi-ci.tar.gz
 
       - name: Run Trivy (image)
         run: |
