@@ -21,19 +21,19 @@ books (title + private secret). Only the owner can read a book's secret.
 | Layer          | Technology                                                                    | Source                         |
 | -------------- | ----------------------------------------------------------------------------- | ------------------------------ |
 | Language       | Python 3.12.16 (Alpine image)                                                 | Dockerfile                     |
-| Framework      | Flask 2.2.5 + Connexion 2.14.2                                                | requirements.txt               |
-| Validation     | jsonschema 4.17.3 (request bodies)                                            | requirements.txt               |
-| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/`                | config.py                      |
-| ORM / DB       | Flask-SQLAlchemy 3.0.3 / SQLAlchemy 2.0.2, SQLite file `database/database.db` | config.py                      |
+| Framework      | Flask 3.1.3 + Connexion 3.4.0, served by uvicorn (ASGI)                       | requirements.txt               |
+| Validation     | jsonschema 4.26.0 (request bodies)                                            | requirements.txt               |
+| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/` (dev only)     | config.py                      |
+| ORM / DB       | Flask-SQLAlchemy 3.1.1 / SQLAlchemy 2.0.59, SQLite file `database/database.db` | config.py                      |
 | Auth           | JWT via PyJWT 2.15.1                                                          | requirements.txt               |
 | Runtime config | env vars `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`, loaded from `.env` by python-dotenv 1.2.4 | config.py, app.py, Dockerfile  |
-| Packaging      | Single-stage Dockerfile, Docker Compose (production + development services)   | repo root                      |
+| Packaging      | Single-stage Dockerfile, Docker Compose (production + development services, one network each) | repo root |
 
 ## 3. Components
 
 | Component              | Role                                                                                                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app.py`               | Entrypoint. Reads `ENVIRONMENT` and `SERVER_IP`, starts the server on port 5000; refuses debug mode on any host other than `127.0.0.1`           |
+| `app.py`               | Entrypoint. Reads `SERVER_IP` and starts uvicorn on port 5000 (no interactive debugger exists under ASGI)                                         |
 | `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY` (required, 32+ characters), error handler, loads the OpenAPI spec                          |
 | `openapi_specs/`       | API definition, routes are generated from it                                                                                                     |
 | `api_views/`           | Route handlers: `main.py` (home, `/createdb`), `users.py` (auth, users, JWT check), `books.py` (books), `json_schemas.py` (request body schemas) |
@@ -88,7 +88,7 @@ Compose overrides them.
 
 - Client → API: all input untrusted.
 - API → SQLite: trusted, unprotected.
-- Environment → runtime: `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP` and `tokentimetolive` are read when the app starts; whoever controls the environment can forge tokens or enable debug mode.
+- Environment → runtime: `SECRET_KEY`, `ENVIRONMENT`, `SERVER_IP` and `tokentimetolive` are read when the app starts; whoever controls the environment can forge tokens or expose Swagger UI (`ENVIRONMENT=development`).
 
 ## 7. Scope
 
@@ -131,7 +131,7 @@ SECRET_KEY=your_generated_secret_key
 | Variable          | Default (image) | Role                                                                                       |
 | ----------------- | --------------- | ------------------------------------------------------------------------------------------ |
 | `SECRET_KEY`      | none (required) | Signs the JWTs. The app refuses to start if it is missing or shorter than 32 characters.   |
-| `ENVIRONMENT`     | `production`    | `development` enables Flask debug mode in `app.py`, allowed only when `SERVER_IP` is `127.0.0.1`. The dev service runs `flask run --no-debugger` instead. |
+| `ENVIRONMENT`     | `production`    | `development` serves Swagger UI (`/ui/`) and the spec (`/openapi.json`). Any other value hides them. |
 | `SERVER_IP`       | `0.0.0.0`       | Address the server listens on (`127.0.0.1` when running `app.py` outside Docker).          |
 | `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                         |
 
@@ -149,7 +149,7 @@ This builds the image and starts both `vampi-secure` (production) and `vampi-dev
 docker compose up -d --build vampi-secure
 ```
 
-This starts `vampi-secure` on <http://127.0.0.1:5001>: `ENVIRONMENT=production`, debugger off, non-root user, tokens valid 60 s. The SQLite database lives in the `sqlite-db-prod` volume and survives restarts.
+This starts `vampi-secure` on <http://127.0.0.1:5001>: `ENVIRONMENT=production`, Swagger UI hidden, non-root user, tokens valid 60 s. The SQLite database lives in the `sqlite-db-prod` volume and survives restarts.
 
 ### Run in development mode
 
@@ -157,16 +157,16 @@ This starts `vampi-secure` on <http://127.0.0.1:5001>: `ENVIRONMENT=production`,
 docker compose up -d --build vampi-dev
 ```
 
-This starts `vampi-dev` on <http://127.0.0.1:5003>. The source folder is mounted into the container and Flask reloads on every change, so no rebuild is needed while you code. The Werkzeug debugger stays off (`--no-debugger`) because the server listens on `0.0.0.0` inside the container. Tokens are valid 300 s, and the database lives in its own `sqlite-db-dev` volume.
+This starts `vampi-dev` on <http://127.0.0.1:5003>. The source folder is mounted into the container and uvicorn reloads on every change (`--reload`), so no rebuild is needed while you code. Tokens are valid 300 s, and the database lives in its own `sqlite-db-dev` volume.
 
 ### First steps
 
-Create and seed the database once per environment, then open the Swagger UI:
+Create and seed the database once per environment:
 
 ```bash
 curl http://127.0.0.1:5001/createdb   # 5003 in development
 ```
 
-Swagger UI: <http://127.0.0.1:5001/ui/> (or <http://127.0.0.1:5003/ui/>).
+Swagger UI: <http://127.0.0.1:5003/ui/>. It is only served in development (`ENVIRONMENT=development`): in production, `/ui/` and `/openapi.json` return 404 so the API cannot be mapped from the outside.
 
 Stop the containers with `docker compose down`. Add `-v` to also delete the database volumes.
