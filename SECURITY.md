@@ -2,18 +2,22 @@
 
 Known vulnerabilities of the application are listed in [README.md](README.md), section 6.
 
+How and when the CI pipeline runs the checks below is described in [docs/PIPELINE.md](./docs/PIPELINE.md).
+
 ## Overview
 
-| #   | Mechanism           | Tool                                              | Runs         | Blocking |
-| --- | ------------------- | ------------------------------------------------- | ------------ | -------- |
-| 1   | File exclusion      | `.gitignore`                                      | `git add`    | Yes      |
-| 2   | `main` protection   | pre-commit (`no-commit-to-branch`), GitHub        | Commit, push | Yes      |
-| 3   | Config validation   | `check-yaml`, `check-json`                        | Commit       | Yes      |
-| 4   | Secret detection    | Gitleaks, `detect-private-key`                    | Commit       | Yes      |
-| 5   | Commit message rule | `conventional-pre-commit`                         | Commit       | Yes      |
-| 6   | Commit hygiene      | `check-merge-conflict`, `check-added-large-files` | Commit       | Yes      |
-| 7   | SAST                | Semgrep + `.semgrep/` rules                       | Manual       | No       |
-| 8   | Vulnerability scan  | Trivy                                             | Manual       | No       |
+| #   | Mechanism           | Tool                                              | Runs         | Blocking          |
+| --- | ------------------- | ------------------------------------------------- | ------------ | ----------------- |
+| 1   | File exclusion      | `.gitignore`                                      | `git add`    | Yes               |
+| 2   | `main` protection   | pre-commit (`no-commit-to-branch`), GitHub        | Commit, push | Yes               |
+| 3   | Config validation   | `check-yaml`, `check-json`                        | Commit       | Yes               |
+| 4   | Secret detection    | Gitleaks, `detect-private-key`                    | Commit, CI   | Yes               |
+| 5   | Commit message rule | `conventional-pre-commit`                         | Commit       | Yes               |
+| 6   | Commit hygiene      | `check-merge-conflict`, `check-added-large-files` | Commit       | Yes               |
+| 7   | SAST                | Semgrep + `.semgrep/` rules                       | Commit, CI   | Yes               |
+| 8   | Vulnerability scan  | Trivy (repository files, built image)             | CI, manual   | Yes (CI)          |
+| 9   | Dockerfile lint     | Hadolint                                          | CI           | Yes               |
+| 10  | DAST                | OWASP ZAP                                         | CI           | Partial (see 10)  |
 
 Setup: see [CONTRIBUTING.md](CONTRIBUTING.md), section 5. Run every hook on the whole repository with:
 
@@ -21,7 +25,7 @@ Setup: see [CONTRIBUTING.md](CONTRIBUTING.md), section 5. Run every hook on the 
 pre-commit run --all-files
 ```
 
-**Common limitation:** pre-commit hooks run locally. They do nothing if they are not installed, and `--no-verify` skips them.
+**Common limitation:** pre-commit hooks run locally. They do nothing if they are not installed, and `--no-verify` skips them. The CI checks (4 and 7 to 10) run on every pull request to `main` and cannot be skipped by the author, see [docs/PIPELINE.md](./docs/PIPELINE.md).
 
 ## 1. File exclusion
 
@@ -32,7 +36,7 @@ pre-commit run --all-files
 ## 2. `main` protection
 
 - **Purpose:** prevent unreviewed code from reaching `main`.
-- **Method and tool:** local branch check with the `no-commit-to-branch` hook. GitHub branch protection (Pull Request and one approval required) is the server-side counterpart.
+- **Method and tool:** local branch check with the `no-commit-to-branch` hook. GitHub branch protection (Pull Request, one approval and the required CI checks) is the server-side counterpart.
 - **Limitations:** the hook only blocks local commits, not pushes, and is skipped by `--no-verify`. GitHub protection is enforced on this repository using rulesets (more on [CONTRIBUTING](./CONTRIBUTING.md#6-branch-protection-rules)).
 
 ## 3. Config validation
@@ -44,8 +48,8 @@ pre-commit run --all-files
 ## 4. Secret detection
 
 - **Purpose:** prevent credential leaks (tokens, passwords, keys) in the Git history.
-- **Method and tool:** pattern matching and entropy analysis of staged changes with the `gitleaks` hook (Gitleaks), plus private key header detection with `detect-private-key`.
-- **Limitations:** misses weak or unusual secrets, can raise false positives, does not scan existing history at commit time.
+- **Method and tool:** pattern matching and entropy analysis of staged changes with the `gitleaks` hook (Gitleaks), plus private key header detection with `detect-private-key`. In CI, Gitleaks also scans the full Git history on every pull request.
+- **Limitations:** misses weak or unusual secrets, can raise false positives. The commit hook only sees staged changes. The CI scan covers the full history, but it runs after the push: a secret it finds is already on the remote and must be rotated.
 
 ## 5. Commit message rule
 
@@ -62,13 +66,25 @@ pre-commit run --all-files
 ## 7. SAST
 
 - **Purpose:** find vulnerabilities in the application code (SQL injection, broken authorization, weak authentication).
-- **Method and tool:** static application security testing (SAST) with Semgrep and the custom rules in `.semgrep/`.
-- **Limitations:** only finds what the rules describe, does not see runtime behaviour, must be run by hand.
+- **Method and tool:** static application security testing (SAST) with Semgrep and the custom rules in `.semgrep/`. It runs as a pre-commit hook and as a CI job, with the same version, rules and threshold (findings of severity ERROR fail).
+- **Limitations:** only finds what the rules describe, does not see runtime behaviour.
 
 ## 8. Vulnerability scan
 
 - **Purpose:** identify vulnerable dependencies, misconfigurations and exposed secrets.
-- **Method and tool:** software composition analysis (SCA), misconfiguration and secret scanning with Trivy. Reports are saved in `reports/`.
-- **Limitations:** detects known CVEs only, does not find flaws in the application logic, only valid at the date of the scan.
+- **Method and tool:** software composition analysis (SCA), misconfiguration and secret scanning with Trivy. In CI it scans the repository files (fails on fixable HIGH and CRITICAL findings) and the built Docker image (fails on fixable CRITICAL findings). Locally, reports are saved in `reports/`, see [docs/SCANS.md](./docs/SCANS.md).
+- **Limitations:** detects known CVEs only, ignores vulnerabilities that have no fix yet, does not find flaws in the application logic, only valid at the date of the scan.
+
+## 9. Dockerfile lint
+
+- **Purpose:** catch bad practices in the Dockerfile (unpinned versions, unneeded layers, missing options) before an image is built from it.
+- **Method and tool:** static lint with Hadolint in CI. Warnings and above fail the job.
+- **Limitations:** checks the Dockerfile only, not the content of the built image (that is mechanism 8). Not available as a pre-commit hook.
+
+## 10. DAST
+
+- **Purpose:** find weaknesses that only show on the running application (missing security headers, information leaks, authentication problems).
+- **Method and tool:** dynamic application security testing (DAST) with the OWASP ZAP API scan in CI. The scanned image is the one built and checked earlier in the same run. It is started with Docker Compose, then ZAP tests the routes of the OpenAPI spec while logged in with a token.
+- **Limitations:** warnings do not fail the job, so the check only proves that the scan ran, not that no finding exists. Reports must be read by hand (workflow artifact and run summary). Only covers the routes described in the spec. Open findings are tracked in [SECURITY_AUDIT](./docs/SECURITY_AUDIT.md).
 
 See [SECURITY_AUDIT](./docs/SECURITY_AUDIT.md#first-commit-of-the-application-code) for more details on the mitigations
