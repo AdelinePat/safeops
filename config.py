@@ -1,8 +1,10 @@
 import os
+import json
 import connexion
-from flask import jsonify
 from flask_sqlalchemy import SQLAlchemy
-from connexion.exceptions import ProblemException, OAuthProblem
+from connexion.exceptions import ProblemException
+from connexion.lifecycle import ConnexionResponse
+from connexion.options import SwaggerUIOptions
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -22,21 +24,14 @@ vuln_app.app.config['SECRET_KEY'] = secret_key
 # start the db
 db = SQLAlchemy(vuln_app.app)
 
-def custom_problem_handler(error):
+def custom_problem_handler(request, error):
     # Custom error handler for clarity in structure
-    response = jsonify({
+    body = {
         "status": "fail",
         "message": getattr(error, "detail", "An error occurred"),
-    })
-    response.status_code = error.status
-    return response
+    }
+    return ConnexionResponse(status_code=error.status, body=json.dumps(body), content_type="application/json")
 vuln_app.add_error_handler(ProblemException, custom_problem_handler)
 
-def custom_auth_handler(error):
-    # Connexion's OAuthProblem is a werkzeug Unauthorized, not a ProblemException
-    response = jsonify({"status": "fail", "message": error.description})
-    response.status_code = 401
-    return response
-vuln_app.add_error_handler(OAuthProblem, custom_auth_handler)
-
-vuln_app.add_api('openapi3.yml')
+# Swagger UI (/ui/) and the raw spec (/openapi.json) only in development
+vuln_app.add_api('openapi3.yml', swagger_ui_options=SwaggerUIOptions(swagger_ui=IS_DEVELOPMENT, serve_spec=IS_DEVELOPMENT))

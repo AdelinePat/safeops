@@ -172,7 +172,7 @@ This builds the image and starts both `vampi-secure` (production) and `vampi-dev
 docker compose up -d --build vampi-secure
 ```
 
-This starts `vampi-secure` on <http://127.0.0.1:5001>: `ENVIRONMENT=production`, debugger off, non-root user, tokens valid 60 s. The SQLite database lives in the `sqlite-db-prod` volume and survives restarts.
+This starts `vampi-secure` on <http://127.0.0.1:5001>: `ENVIRONMENT=production`, Swagger UI hidden, non-root user, tokens valid 60 s. The SQLite database lives in the `sqlite-db-prod` volume and survives restarts.
 
 ### Run in development mode
 
@@ -180,7 +180,7 @@ This starts `vampi-secure` on <http://127.0.0.1:5001>: `ENVIRONMENT=production`,
 docker compose up -d --build vampi-dev
 ```
 
-This starts `vampi-dev` on <http://127.0.0.1:5003>. The source folder is mounted into the container and Flask reloads on every change, so no rebuild is needed while you code. The Werkzeug debugger stays off (`--no-debugger`) because the server listens on `0.0.0.0` inside the container. Tokens are valid 300 s, and the database lives in its own `sqlite-db-dev` volume.
+This starts `vampi-dev` on <http://127.0.0.1:5003>. The source folder is mounted into the container and uvicorn reloads on every change (`--reload`), so no rebuild is needed while you code. Tokens are valid 300 s, and the database lives in its own `sqlite-db-dev` volume.
 
 ### First steps
 
@@ -200,6 +200,6 @@ In development only, `/createdb` drops every table and recreates the database wi
 curl http://127.0.0.1:5003/createdb
 ```
 
-Swagger UI: <http://127.0.0.1:5001/ui/> (or <http://127.0.0.1:5003/ui/>).
+Swagger UI: <http://127.0.0.1:5003/ui/>. It is only served in development (`ENVIRONMENT=development`): in production, `/ui/` and `/openapi.json` return 404 so the API cannot be mapped from the outside.
 
 Stop the containers with `docker compose down`. Add `-v` to also delete the database volumes.

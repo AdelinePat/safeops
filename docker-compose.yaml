@@ -4,7 +4,7 @@ services:
   build: ./
   container_name: vampi-secure
   ports:
-   - 5001:5000
+   - "${SERVER_IP:-127.0.0.1}:5001:5000"
   volumes:
     - type: volume
       source: sqlite-db-prod
@@ -13,13 +13,14 @@ services:
     SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
     ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
     ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+  networks: [prod]
 
  # Development environment
  vampi-dev:
   build: ./
   container_name: vampi-dev
   ports:
-   - "5003:5000"
+   - "${SERVER_IP:-127.0.0.1}:5003:5000"
   volumes:
     - type: bind
       source: .
@@ -35,8 +36,14 @@ services:
     ENVIRONMENT: development
     PYTHONDONTWRITEBYTECODE: 1
     tokentimetolive: 300
-  command: ["-m", "flask", "--app", "app:app", "run",
-          "--host=0.0.0.0", "--port=5000", "--reload", "--no-debugger"]
+  command: ["-m", "uvicorn", "app:vuln_app",
+          "--host=0.0.0.0", "--port=5000", "--reload"]
+  networks: [dev]
+
+# One network per service: prod and dev cannot reach each other
+networks:
+  prod:
+  dev:
 
 volumes:
   sqlite-db-dev:
