@@ -1,40 +1,40 @@
 name: Mirror personal repository to school repository
 
 on:
-  push:
-    # mirror only on main while creating the other pipeline and avoid N mirroring for nothing 
-    branches:
-      - main
-  workflow_dispatch:
+    push:
+        # mirror only on main while creating the other pipeline and avoid N mirroring for nothing
+        branches:
+            - main
+    workflow_dispatch:
 
 jobs:
-  mirror:
-    runs-on: ubuntu-latest
+    mirror:
+        runs-on: ubuntu-latest
 
-    if: github.repository == 'AdelinePat/safeops'
+        if: vars.SAFEOPS_CI_ENABLED == 'true'
 
-    permissions:
-      contents: read
+        permissions:
+            contents: read
 
-    steps:
-      - name: Clone entire personal repository
-        env:
-          SOURCE_TOKEN: ${{ github.token }}
-        run: |
-          rm -rf source.git
-          git clone --mirror \
-            "https://x-access-token:${SOURCE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
-            source.git
+        steps:
+            - name: Clone entire personal repository
+              env:
+                  SOURCE_TOKEN: ${{ github.token }}
+              run: |
+                  rm -rf source.git
+                  git clone --mirror \
+                    "https://x-access-token:${SOURCE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+                    source.git
 
-      - name: Push branches and tags to school repository
-        env:
-          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
-        run: |
-          git -C source.git push --prune \
-            "https://x-access-token:${MIRROR_TOKEN}@github.com/EpitechBachelorPromo2027/B-DEV-500-MAR-5-1-safeops-1.git" \
-            '+refs/heads/*:refs/heads/*' \
-            '+refs/tags/*:refs/tags/*'
+            - name: Push branches and tags to school repository
+              env:
+                  MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+              run: |
+                  git -C source.git push --prune \
+                    "https://x-access-token:${MIRROR_TOKEN}@github.com/EpitechBachelorPromo2027/B-DEV-500-MAR-5-1-safeops-1.git" \
+                    '+refs/heads/*:refs/heads/*' \
+                    '+refs/tags/*:refs/tags/*'
 
-      - name: Cleanup
-        if: always()
-        run: rm -rf source.git
+            - name: Cleanup
+              if: always()
+              run: rm -rf source.git
