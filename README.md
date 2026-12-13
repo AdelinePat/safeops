@@ -21,10 +21,10 @@ books (title + private secret). Only the owner can read a book's secret.
 | Layer          | Technology                                                                    | Source                         |
 | -------------- | ----------------------------------------------------------------------------- | ------------------------------ |
 | Language       | Python 3.12.16 (Alpine image)                                                 | Dockerfile                     |
-| Framework      | Flask 2.2.5 + Connexion 2.14.2                                                | requirements.txt               |
-| Validation     | jsonschema 4.17.3 (request bodies)                                            | requirements.txt               |
-| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/`                | config.py                      |
-| ORM / DB       | Flask-SQLAlchemy 3.0.3 / SQLAlchemy 2.0.2, SQLite file `database/database.db` | config.py                      |
+| Framework      | Connexion 3.4.0 (ASGI) on Flask 3.1.3, served by uvicorn                      | requirements.txt               |
+| Validation     | jsonschema 4.26.0 (request bodies)                                            | requirements.txt               |
+| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/` (development only) | config.py                  |
+| ORM / DB       | Flask-SQLAlchemy 3.1.1 / SQLAlchemy 2.0.59, SQLite file `database/database.db` | config.py                     |
 | Auth           | JWT via PyJWT 2.15.1                                                          | requirements.txt               |
 | Runtime config | env vars `SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`, loaded from `.env` by python-dotenv 1.2.4 | config.py, app.py, Dockerfile, docker-compose.yaml |
 | Packaging      | Single-stage Dockerfile, Docker Compose (production + development services)   | repo root                      |
@@ -33,7 +33,7 @@ books (title + private secret). Only the owner can read a book's secret.
 
 | Component              | Role                                                                                                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app.py`               | Entrypoint. Creates the missing tables and the accounts defined in the environment at startup, starts the server on port 5000 (`SERVER_IP`); refuses debug mode on any host other than `127.0.0.1` |
+| `app.py`               | Entrypoint. Creates the missing tables and the accounts defined in the environment at startup, starts the server with uvicorn on port 5000 (`SERVER_IP`); there is no interactive debugger |
 | `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY` (required, 32+ characters), `IS_DEVELOPMENT` (only place that reads `ENVIRONMENT`), error handlers, loads the OpenAPI spec |
 | `openapi_specs/`       | API definition, routes are generated from it; protected routes declare `security: bearerAuth`                                                   |
 | `api_views/`           | Route handlers: `main.py` (home, `/createdb`), `users.py` (auth, users, JWT check, `get_current_user` / `get_admin_user` helpers), `books.py` (books), `json_schemas.py` (request body schemas) |
@@ -95,7 +95,7 @@ passes the secrets from `.env`.
 
 - Client → API: all input untrusted.
 - API → SQLite: trusted, unprotected.
-- Environment → runtime: `SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`, `ENVIRONMENT`, `SERVER_IP` and `tokentimetolive` are read when the app starts; whoever controls the environment can forge tokens, choose the admin credentials, or enable debug mode and `/createdb`.
+- Environment → runtime: `SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`, `ENVIRONMENT`, `SERVER_IP` and `tokentimetolive` are read when the app starts; whoever controls the environment can forge tokens, choose the admin credentials, expose the ports beyond the host, or enable development mode (`/createdb`, Swagger UI, demo accounts).
 
 ## 7. Scope
 
@@ -142,7 +142,7 @@ ENVIRONMENT=production
 SERVER_IP=127.0.0.1
 ```
 
-Compose refuses to start if `SECRET_KEY` or `ADMIN_PASSWORD` is missing, and the app refuses to start if they are too short. `ENVIRONMENT` and `SERVER_IP` in `.env` only apply when running `app.py` directly: the containers keep the values set by the Dockerfile and Compose.
+Compose refuses to start if `SECRET_KEY` or `ADMIN_PASSWORD` is missing, and the app refuses to start if they are too short. `SERVER_IP` in `.env` is read by Compose to choose the host address the ports are published on (`127.0.0.1` by default, so the API is only reachable from your machine); inside the containers the app always listens on `0.0.0.0`. `ENVIRONMENT` in `.env` only applies when running `app.py` directly: the containers keep the values set by the Dockerfile and Compose.
 
 **Important:** Keep your .env file secret. Never commit it or share these values publicly.
 
@@ -154,8 +154,8 @@ Compose refuses to start if `SECRET_KEY` or `ADMIN_PASSWORD` is missing, and the
 | `ADMIN_USERNAME`  | `admin`         | Username of the admin account created at startup if it does not exist yet.                 |
 | `ADMIN_PASSWORD`  | none (required) | Password of that admin account. The app refuses to start if it is missing or shorter than 12 characters. Changing it later does not update an existing account. |
 | `DEMO_PASSWORD`   | empty           | Development only: password of the demo accounts `name1` and `name2`. Empty means no demo accounts. |
-| `ENVIRONMENT`     | `production`    | Set by Compose to `development` for `vampi-dev`: enables `/createdb` and the demo accounts, and Flask debug mode in `app.py` (allowed only when `SERVER_IP` is `127.0.0.1`). The dev service runs `flask run --no-debugger` instead. Any other value is treated as production. |
-| `SERVER_IP`       | `0.0.0.0`       | Address the server listens on (`127.0.0.1` when running `app.py` outside Docker).          |
+| `ENVIRONMENT`     | `production`    | Set by Compose to `development` for `vampi-dev`: enables `/createdb`, the demo accounts and the Swagger UI. Any other value is treated as production. |
+| `SERVER_IP`       | `0.0.0.0`       | In the image: address uvicorn listens on inside the container. In `.env`: host address Compose publishes the ports on (`127.0.0.1` by default), and listen address when running `app.py` outside Docker. |
 | `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                         |
 
 ### Run both services

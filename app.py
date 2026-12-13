@@ -1,20 +1,16 @@
 from dotenv import load_dotenv
 load_dotenv()
 
-from config import vuln_app, db, IS_DEVELOPMENT
+from config import vuln_app, db
 from models.user_model import User
 import os
 
-# Expose the underlying Flask application for Flask CLI
-app = vuln_app.app
-
 # create missing tables (never drops data) and the accounts defined in the environment
-with app.app_context():
+with vuln_app.app.app_context():
     db.create_all()
     User.init_db_users()
 
-# start the app with port 5000 and debug on!
+# start the app on port 5000 with uvicorn (Connexion 3 is an ASGI app, there is no Werkzeug debugger)
 if __name__ == '__main__':
-    debug = IS_DEVELOPMENT
     host = os.getenv('SERVER_IP', '127.0.0.1')
     vuln_app.run(host=host, port=5000)
