@@ -16,6 +16,7 @@ docker-compose.yaml
 # Environment
 venv
 .env
+.env.example
 
 # Docs
 *.md
@@ -24,6 +25,7 @@ docs/**
 # Scan / security reports
 scan-output/**
 reports/**
+zap/**
 
 # Linting / pre-commit
 .pre-commit-config.yaml
