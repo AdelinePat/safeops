@@ -13,19 +13,21 @@ flowchart LR
     static["static<br/>(semgrep, trivy-fs, gitleaks, hadolint)"]
     build["build<br/>(build image once, export as artifact)"]
     scan["image-scan<br/>(Trivy on the image)"]
-    dast["dast<br/>(ZAP API scan)"]
+    dast["dast<br/>(authenticated ZAP API scan)"]
     build --> scan
     build --> dast
 ```
 
-| Reusable workflow  | Job(s)                                        | Role                                                                         |
-| ------------------ | --------------------------------------------- | ---------------------------------------------------------------------------- |
-| `_scan-static.yml` | `semgrep`, `trivy-fs`, `gitleaks`, `hadolint` | Static analysis of the repository. No image needed.                          |
-| `_build-image.yml` | `build`                                       | Builds the image once and uploads it as a workflow artifact.                 |
-| `_scan-image.yml`  | image scan job                                | Loads the artifact and scans it with Trivy.                                  |
-| `_dast.yml`        | `zap`                                         | Loads the artifact, starts the app with Docker Compose, runs ZAP against it. |
+| Reusable workflow  | Job(s)                                        | Role                                                                                                                                                        |
+| ------------------ | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `_scan-static.yml` | `semgrep`, `trivy-fs`, `gitleaks`, `hadolint` | Static analysis of the repository. No image needed.                                                                                                         |
+| `_build-image.yml` | `build`                                       | Builds the image once and uploads it as a workflow artifact.                                                                                                |
+| `_scan-image.yml`  | image scan job                                | Loads the artifact and scans it with Trivy.                                                                                                                 |
+| `_dast.yml`        | `zap`                                         | Loads the artifact, starts the app with Docker Compose, and runs an authenticated ZAP Automation Framework scan against it using the OpenAPI specification. |
 
 `static` and `build` start in parallel. `image-scan` and `dast` wait for `build` and then run in parallel.
+
+The DAST workflow is reusable (`workflow_call`). It downloads and loads the image built earlier in the pipeline; it does not build a second image.
 
 ## 2. What runs when
 
@@ -41,14 +43,14 @@ Since `main` only receives merged PRs, the run on `main` is not a second review.
 
 ### What each job checks, and when it fails the job
 
-| Job          | Tool                            | Scope                              | Fails the job when                  |
-| ------------ | ------------------------------- | ---------------------------------- | ----------------------------------- |
-| `semgrep`    | Semgrep + `.semgrep/` rules     | Source code                        | a finding of severity ERROR         |
-| `trivy-fs`   | Trivy (vuln, misconfig, secret) | Repository files                   | a fixable HIGH or CRITICAL finding  |
-| `gitleaks`   | Gitleaks                        | Full git history                   | any leak found                      |
-| `hadolint`   | Hadolint                        | Dockerfile                         | a warning or worse                  |
-| `image-scan` | Trivy (vuln, secret)            | Built image                        | a fixable CRITICAL finding          |
-| `dast`       | OWASP ZAP API scan              | Running app, from the OpenAPI spec | the scan cannot run (see section 5) |
+| Job          | Tool                            | Scope                               | Fails the job when                                                 |
+| ------------ | ------------------------------- | ----------------------------------- | ------------------------------------------------------------------ |
+| `semgrep`    | Semgrep + `.semgrep/` rules     | Source code                         | a finding of severity ERROR                                        |
+| `trivy-fs`   | Trivy (vuln, misconfig, secret) | Repository files                    | a fixable HIGH or CRITICAL finding                                 |
+| `gitleaks`   | Gitleaks                        | Full git history                    | any leak found                                                     |
+| `hadolint`   | Hadolint                        | Dockerfile                          | a warning or worse                                                 |
+| `image-scan` | Trivy (vuln, secret)            | Built image                         | a fixable CRITICAL finding                                         |
+| `dast`       | OWASP ZAP Automation Framework  | Running app, using the OpenAPI spec | the app or authentication setup fails, or the scan cannot complete |
 
 Static results are uploaded as SARIF to the GitHub Security tab, one category per tool. ZAP reports are uploaded as a workflow artifact (14 days) and added to the run summary.
 
@@ -112,13 +114,37 @@ These thresholds are the CI ones. The commands in [SCANS.md](SCANS.md) are for l
 **Decision:**
 
 - Third-party actions are pinned to a full commit SHA, with the version in a comment.
-- Scanner images are pinned to an exact version (Semgrep, Trivy, Gitleaks, Hadolint), and the ZAP image to a digest.
+- Scanner images are pinned to an exact version (Semgrep, Trivy, Gitleaks, Hadolint), and the ZAP image is pinned by SHA256 digest.
 - Workflow `permissions` default to `contents: read`. `security-events: write` is granted only to jobs that upload SARIF.
 - Checkouts use `persist-credentials: false`.
 
 **Why:** a moving tag in a security pipeline is a supply chain risk and makes results impossible to reproduce. This is also finding #23 in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
 
 **Maintenance cost:** scanner versions are written in the workflow files, in [SCANS.md](SCANS.md) and, for Semgrep and Gitleaks, in `.pre-commit-config.yaml`. They must be bumped together, in a `chore/` PR.
+
+### D6: Authenticated DAST with the ZAP Automation Framework
+
+**Decision:** the DAST workflow runs ZAP against the application as a normal registered user, using an Automation Framework plan and the current OpenAPI specification. The ZAP container uses the same application network as the running app.
+
+**How it works:**
+
+1. The workflow downloads and loads the image produced by `build`, then starts `vampi-secure` with the DAST Docker Compose configuration and `--no-build`.
+2. It waits for the application to respond before preparing the scan.
+3. It registers a dedicated scan account (`name1`) with a randomly generated password, then logs in to obtain an authentication token.
+4. It checks the token against `GET /me`. If the request is not accepted with HTTP 200, the job stops rather than silently running an unauthenticated scan.
+5. It creates a book using the scan user's token so that the scan has an authenticated resource to discover and exercise.
+6. It renders the ZAP Automation Framework plan from `zap/plan.tmpl.yaml`, substituting the token, and runs `zap.sh -cmd -autorun`.
+7. It adds the ZAP Markdown report and observed application status codes to the GitHub Actions run summary, uploads the HTML, JSON and Markdown reports as a 14-day artifact, and cleans up the rendered plan and Compose environment.
+
+**Security controls:**
+
+- The ZAP container image is pinned by digest rather than a moving tag.
+- The application `SECRET_KEY`, scan password and authentication token are generated for the run; the password and token are masked in GitHub Actions logs.
+- The rendered plan contains the authentication token, so it is removed at the end of the job and is not included in the uploaded report artifact.
+- The workflow has only `contents: read` permission because it does not need to publish SARIF.
+- The administrator credentials in the workflow environment are bootstrap credentials for the disposable CI application only; they are not used by ZAP. They must not be reused outside this isolated test environment.
+
+**Why:** an unauthenticated scan cannot exercise endpoints that require a logged-in user. Validating the token before launching ZAP makes authentication failure explicit and prevents a misleading scan that appears successful but tests only public endpoints.
 
 ## 4. Required checks
 
@@ -138,12 +164,14 @@ The names above are the ones shown in the job graph of a run in the Actions tab.
 
 ## 5. Known limitations and future work
 
-- **DAST does not block on findings.** ZAP runs with `-I`, so warnings do not fail the job. The `dast` check proves the app started, the token was accepted and the scan completed. It does not prove the API has no findings. Open findings #32 to #34 in [SECURITY_AUDIT.md](SECURITY_AUDIT.md) come from ZAP. Next step: define which ZAP rules must fail the build.
+- **DAST findings are reported, but the workflow's failure policy must be checked against the Automation Framework plan.** The workflow fails when the app or authentication setup fails, or when ZAP cannot complete. Do not interpret a successful scan as proof that the API has no vulnerabilities unless the plan and job explicitly enforce the required alert thresholds. Findings are available in the ZAP reports and the run summary. Define which ZAP rules or risk levels should fail the build as a separate policy decision.
+- **DAST coverage depends on the plan and OpenAPI specification.** Authenticated scanning exercises the API operations represented in the specification and configured in `zap/plan.tmpl.yaml`; it does not guarantee coverage of every application path or user role.
 - **No publishing yet.** Planned: a final job that pushes the image to GHCR, tagged with the commit SHA, only on `main` and only if every check passed.
 - **No scan on pushes to feature branches** (D1). Revisit if the team grows.
 - **The guard depends on a repository setting** (D4). If `SAFEOPS_CI_ENABLED` is deleted or not `true` on the main repository, all jobs are skipped and required checks pass. Check the variable first if a PR shows every check as skipped.
 - **Scanner versions are duplicated** between the workflows, [SCANS.md](SCANS.md) and `.pre-commit-config.yaml` (D5).
 - **Draft PRs run the full pipeline.** We could skip the heavy jobs on drafts if runner cost becomes a concern.
+- **The scan uses one normal user account.** It does not currently establish coverage for administrator-only functionality or authorization differences between multiple roles.
 
 ## 6. Related docs
 

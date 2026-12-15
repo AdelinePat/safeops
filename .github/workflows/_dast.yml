@@ -8,12 +8,16 @@ env:
   ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
   APP_URL: http://127.0.0.1:5001
   COMPOSE: docker compose -f docker-compose.yaml -f docker-compose.dast.yaml
+  # needed by the app container at startup (it creates the admin account); not used by the scan
   ADMIN_USERNAME: admin
   ADMIN_PASSWORD: admin-password
+  # the scan user: the spec examples use "name1", so ZAP hits a real user
+  SCAN_USER: name1
 
 jobs:
   zap:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -48,50 +52,65 @@ jobs:
           $COMPOSE logs vampi-secure
           exit 1
 
-      - name: Reset database and log in
+      - name: Create the scan user and log in
         run: |
-          TOKEN=$(jq -n --arg u "$ADMIN_USERNAME" --arg p "$ADMIN_PASSWORD" \
-          '{username:$u,password:$p}' \
-          | curl -fs -X POST "$APP_URL/users/v1/login" \
-              -H "Content-Type: application/json" -d @- \
-          | jq -r '.auth_token')
+          SCAN_PASS="$(openssl rand -hex 16)"
+          echo "::add-mask::$SCAN_PASS"
+
+          jq -n --arg u "$SCAN_USER" --arg p "$SCAN_PASS" \
+            '{username:$u,password:$p,email:"zap@example.com"}' \
+            | curl -s -X POST "$APP_URL/users/v1/register" \
+                -H "Content-Type: application/json" -d @- > /dev/null
+
+          TOKEN=$(jq -n --arg u "$SCAN_USER" --arg p "$SCAN_PASS" \
+            '{username:$u,password:$p}' \
+            | curl -s -X POST "$APP_URL/users/v1/login" \
+                -H "Content-Type: application/json" -d @- \
+            | jq -r '.auth_token')
+
+          # a failed login answers HTTP 200 without a token, so check the value itself
           if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
-            echo "Login failed"
+            echo "Login failed: no token"
             exit 1
           fi
           echo "::add-mask::$TOKEN"
           echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
 
-      - name: Check the token is accepted
+      - name: Check the token and add a book for ZAP to find
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$APP_URL/books/v1" \
-            -H "Authorization: Bearer $TOKEN" \
-            -H "Content-Type: application/json" \
-            -d '{"book_title":"ci-check","secret":"ci"}')
-          echo "HTTP $code"
-          if [ "$code" = "401" ]; then
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$APP_URL/me" \
+            -H "Authorization: Bearer $TOKEN")
+          echo "GET /me: HTTP $code"
+          if [ "$code" != "200" ]; then
             echo "Token rejected: the scan would run unauthenticated"
             exit 1
           fi
+          jq -n '{book_title:"bookTitle77",secret:"zap-secret"}' \
+            | curl -s -X POST "$APP_URL/books/v1" \
+                -H "Authorization: Bearer $TOKEN" \
+                -H "Content-Type: application/json" -d @- > /dev/null
 
-      - name: Run ZAP API scan
+      - name: Prepare the ZAP plan
         run: |
           mkdir -p scan-output
-          cp openapi_specs/openapi3.yml scan-output/
-          chmod a+w scan-output
-          ZAP_AUTH="-config replacer.full_list\(0\).description=auth1 \
-          -config replacer.full_list\(0\).enabled=true \
-          -config replacer.full_list\(0\).matchtype=REQ_HEADER \
-          -config replacer.full_list\(0\).matchstr=Authorization \
-          -config replacer.full_list\(0\).regex=false \
-          -config replacer.full_list\(0\).replacement=\"Bearer $TOKEN\""
+          sed "s|__TOKEN__|$TOKEN|" zap/plan.tmpl.yaml > scan-output/plan.yaml
+          chmod a+w scan-output scan-output/*
+
+      - name: Run ZAP
+        run: |
           docker run --rm --network container:vampi-secure \
             -v "$PWD/scan-output:/zap/wrk:rw" \
+            -v "$PWD/openapi_specs/openapi3.yml:/zap/spec/openapi3.yml:ro" \
             "$ZAP_IMAGE" \
-            zap-api-scan.py -t openapi3.yml -f openapi \
-              -I \
-              -r zap-report.html -J zap-report.json -w zap-report.md \
-              -z "$ZAP_AUTH"
+            zap.sh -cmd -autorun /zap/wrk/plan.yaml
+
+      - name: Count the status codes the app answered
+        if: always()
+        run: |
+          echo "### Status codes seen by the app" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          $COMPOSE logs vampi-secure | grep -oE '" [0-9]{3}' | sort | uniq -c >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Add report to the run summary
         if: always()
@@ -99,6 +118,10 @@ jobs:
           if [ -f scan-output/zap-report.md ]; then
             cat scan-output/zap-report.md >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Remove the rendered plan (it contains the token)
+        if: always()
+        run: rm -f scan-output/plan.yaml
 
       - name: Upload ZAP reports
         if: always()

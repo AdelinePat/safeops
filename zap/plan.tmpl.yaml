@@ -1,0 +1,30 @@
+env:
+  contexts:
+    - name: vampi
+      urls: ["http://localhost:5000"]
+jobs:
+  - type: replacer
+    parameters:
+      deleteAllRules: true
+    rules:
+      - description: auth
+        matchType: req_header
+        matchString: Authorization
+        matchRegex: false
+        # __TOKEN__ is replaced by the real token at run time (sed in docs/zap_scan.sh
+        # and in _dast.yml). Never commit a rendered copy of this file.
+        replacementString: "Bearer __TOKEN__"
+  - type: openapi
+    parameters:
+      apiFile: /zap/spec/openapi3.yml
+      targetUrl: http://localhost:5000
+  - type: passiveScan-wait
+  - type: activeScan
+    parameters:
+      context: vampi
+  - type: report
+    parameters: { template: traditional-json, reportDir: /zap/wrk, reportFile: zap-report }
+  - type: report
+    parameters: { template: traditional-html, reportDir: /zap/wrk, reportFile: zap-report }
+  - type: report
+    parameters: { template: traditional-md, reportDir: /zap/wrk, reportFile: zap-report }
