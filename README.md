@@ -203,3 +203,13 @@ curl http://127.0.0.1:5003/createdb
 Swagger UI: <http://127.0.0.1:5003/ui/>. It is only served in development (`ENVIRONMENT=development`): in production, `/ui/` and `/openapi.json` return 404 so the API cannot be mapped from the outside.
 
 Stop the containers with `docker compose down`. Add `-v` to also delete the database volumes.
+
+### Run the integration tests
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+tests/integration/run.sh
+```
+
+The script builds the image, starts a throwaway container on `127.0.0.1:5011` with random secrets, runs the security regression tests and removes everything. Details in [tests/integration/README.md](tests/integration/README.md).
