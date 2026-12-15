@@ -63,6 +63,8 @@ books (title + private secret). Only the owner can read a book's secret.
 
 "Token" means a valid JWT in the `Authorization: Bearer` header; a missing, invalid or expired token gets a 401, and a non-admin on an admin route gets a 403.
 
+`POST /users/v1/register`, `POST /users/v1/login` and `PUT /users/v1/{username}/password` are rate limited to 5 requests per minute per client IP: the 6th request gets a 429 (`RATE_LIMIT_ENABLED`, see below).
+
 ## 5. Data flow
 
 ```
@@ -157,6 +159,7 @@ Compose refuses to start if `SECRET_KEY` or `ADMIN_PASSWORD` is missing, and the
 | `ENVIRONMENT`     | `production`    | Set by Compose to `development` for `vampi-dev`: enables `/createdb`, the demo accounts and the Swagger UI. Any other value is treated as production. |
 | `SERVER_IP`       | `0.0.0.0`       | In the image: address uvicorn listens on inside the container. In `.env`: host address Compose publishes the ports on (`127.0.0.1` by default), and listen address when running `app.py` outside Docker. |
 | `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                         |
+| `RATE_LIMIT_ENABLED` | on (unset) | Rate limiting of `register`, `login` and `update_password` (5 requests per minute per IP). Only an explicit `false` or `0` turns it off, which `docker-compose.dast.yaml` does for the ZAP scan; leave it unset everywhere else. |
 
 ### Run both services
 

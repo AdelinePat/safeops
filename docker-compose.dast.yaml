@@ -3,3 +3,6 @@ services:
     image: vampi:ci  
     environment:
       tokentimetolive: "3600"
+      # ZAP sends hundreds of requests to login/register/update_password: with the rate limiter on,
+      # it would mostly get 429 and stop testing what is behind it. Production and dev keep it on (#13).
+      RATE_LIMIT_ENABLED: "false"

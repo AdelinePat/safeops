@@ -6,3 +6,5 @@ sqlalchemy==2.0.59
 PyJWT==2.15.1
 markupsafe==3.0.4
 python-dotenv==1.2.4
+flask-limiter==4.1.1
+limits==5.8.0
