@@ -135,49 +135,31 @@ docker run --rm -i hadolint/hadolint:v${HADOLINT_VERSION} hadolint --failure-thr
 
 ## ZAP (DAST, API scan)
 
-Scans the running `vampi-secure` service from its OpenAPI spec, logged in as `name1`.
-Needs Docker Compose, `curl`, `jq` and `openssl`. Output: `scan-output/zap-report.*`, not committed.
-`-I` means warnings do not fail the scan, same as in CI.
+Starts the app with an empty database, registers a normal user (`name1`),
+logs in, and scans every route of `openapi_specs/openapi3.yml` with that
+user's token. Needs Docker Compose, `curl`, `jq` and `openssl`.
 
+Script is written in [zap_scan.sh](./zap_scan.sh) and is executable in bash
 ```bash
-ZAP_IMAGE=ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
-APP_URL=http://127.0.0.1:5001
-COMPOSE="docker compose -f docker-compose.yaml -f docker-compose.dast.yaml"
-
-# 1. Start the app (the override file tags the image as vampi:ci)
-export SECRET_KEY=$(openssl rand -hex 32)
-$COMPOSE up -d --build vampi-secure
-
-# 2. Wait until it answers
-until curl -fs -o /dev/null "$APP_URL/"; do sleep 2; done
-
-# 3. Reset the database and get a token
-curl -fs "$APP_URL/createdb" > /dev/null
-TOKEN=$(curl -fs -X POST "$APP_URL/users/v1/login" \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"pass1"}' | jq -r '.auth_token')
-
-# 4. Run ZAP, sending the token on every request
-mkdir -p scan-output
-cp openapi_specs/openapi3.yml scan-output/
-chmod a+w scan-output
-ZAP_AUTH="-config replacer.full_list\(0\).description=auth1 \
--config replacer.full_list\(0\).enabled=true \
--config replacer.full_list\(0\).matchtype=REQ_HEADER \
--config replacer.full_list\(0\).matchstr=Authorization \
--config replacer.full_list\(0\).regex=false \
--config replacer.full_list\(0\).replacement=\"Bearer $TOKEN\""
-docker run --rm --network container:vampi-secure \
-  -v "$PWD/scan-output:/zap/wrk:rw" \
-  "$ZAP_IMAGE" \
-  zap-api-scan.py -t openapi3.yml -f openapi \
-    -I \
-    -r zap-report.html -J zap-report.json -w zap-report.md \
-    -z "$ZAP_AUTH"
-
-# 5. Clean up
-$COMPOSE down -v
+chmod +x docs/zap_scan.sh
+./docs/zap_scan.sh
 ```
+
+Takes about 5 minutes and prints nothing while ZAP runs. Output:
+`scan-output/zap-report.html`, `.json` and `.md` (not committed).
+
+The scan plan is `zap/plan.tmpl.yaml`. The script and CI both fill in the
+token and run it, so a local run and the pipeline do the same thing.
+
+After the scan the script prints the alerts and the HTTP status codes the
+app answered. If most codes are 401, the token was not accepted and the scan
+tested nothing: stop and look at the login step.
+
+The app is left running so you can read its logs
+(`docker compose -f docker-compose.yaml -f docker-compose.dast.yaml logs vampi-secure`).
+Stop it with the same command and `down -v`.
+
+DAST reports findings but does not fail the CI job yet. Locally, nothing fails either.
 
 ## Tool versions
 
