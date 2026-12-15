@@ -2,7 +2,7 @@ register_user_schema = {
     "type": "object",
     "properties": {
         "username": {"type": "string", "minLength": 1, "maxLength": 128},
-        "password": {"type": "string", "minLength": 1, "maxLength": 128},
+        "password": {"type": "string", "minLength": 12, "maxLength": 128},
         "email": {"type": "string", "minLength": 1, "maxLength": 128}
     },
     "required": ["username", "password", "email"]
@@ -12,7 +12,7 @@ login_user_schema = {
     "type": "object",
     "properties": {
         "username": {"type": "string", "minLength": 1, "maxLength": 128},
-        "password": {"type": "string", "minLength": 1, "maxLength": 128}
+        "password": {"type": "string", "minLength": 12, "maxLength": 128}
     },
     "required": ["username", "password"]
 }
@@ -37,8 +37,8 @@ add_book_schema = {
 update_password_schema = {
     "type": "object",
     "properties": {
-        "password": {"type": "string", "minLength": 1, "maxLength": 128},
-        "old_password": {"type": "string", "minLength": 1, "maxLength": 128}
+        "password": {"type": "string", "minLength": 12, "maxLength": 128},
+        "old_password": {"type": "string", "minLength": 12, "maxLength": 128}
     },
     "required": ["old_password", "password"]
 }

@@ -15,13 +15,15 @@ components:
 paths:
   /createdb:
     get:
+      security: []   # no token: development only, 404 everywhere else (see #6)
       tags:
         - db-init
       summary: Resets and populates the database with demo data (development only)
       description: >-
         Drops all tables, recreates them and creates the admin and demo accounts
         from the environment. Only available when ENVIRONMENT=development;
-        answers 404 everywhere else.
+        answers 404 everywhere else. No token is required: the route does not
+        exist outside development.
       operationId: api_views.main.populate_db
       responses:
         '200':
@@ -38,6 +40,7 @@ paths:
           description: Not available outside development
   /:
     get:
+      security: []   # public on purpose: home page, no data
       tags:
         - home
       summary: VAmPI home
@@ -45,7 +48,7 @@ paths:
         VAmPI is a vulnerable on purpose API. It was created in order to
         evaluate the efficiency of third party tools in identifying
         vulnerabilities in APIs but it can also be used in learning/teaching
-        purposes.
+        purposes. Public on purpose: it returns no user data.
       operationId: api_views.main.basic
       responses:
         '200':
@@ -178,10 +181,11 @@ paths:
                     example: 'Only Admins may access this resource!'
   /users/v1/register:
     post:
+      security: []   # public on purpose: creating an account cannot require a token
       tags:
         - users
       summary: Register new user
-      description: Register new user
+      description: Register new user. Public on purpose, since creating an account cannot require a token.
       operationId: api_views.users.register_user
       requestBody:
         description: Username of the user
@@ -198,7 +202,8 @@ paths:
                   example: 'name1'
                 password:
                   type: string
-                  minLength: 1
+                  description: at least 12 characters
+                  minLength: 12
                   maxLength: 128
                   example: 'pass1'
                 email:
@@ -227,10 +232,11 @@ paths:
           content: {}
   /users/v1/login:
     post:
+      security: []   # public on purpose: this is where the token is obtained
       tags:
         - users
       summary: Login to VAmPI
-      description: Login to VAmPI
+      description: Login to VAmPI. Public on purpose, since this is where the token is obtained.
       operationId: api_views.users.login_user
       requestBody:
         description: Username of the user
@@ -247,7 +253,8 @@ paths:
                   example: 'name1'
                 password:
                   type: string
-                  minLength: 1
+                  description: at least 12 characters
+                  minLength: 12
                   maxLength: 128
                   example: 'pass1'
         required: true
@@ -349,6 +356,8 @@ paths:
           required: true
           schema:
             type: string
+            minLength: 1
+            maxLength: 128
             example: 'name1'
       responses:
         '200':
@@ -408,6 +417,8 @@ paths:
           required: true
           schema:
             type: string
+            minLength: 1
+            maxLength: 128
             example: 'name1'
       responses:
         '200':
@@ -482,6 +493,8 @@ paths:
           required: true
           schema:
             type: string
+            minLength: 1
+            maxLength: 128
             example: 'name1'
       requestBody:
         description: field to update
@@ -559,6 +572,8 @@ paths:
           required: true
           schema:
             type: string
+            minLength: 1
+            maxLength: 128
             example: 'name1'
       requestBody:
         description: field to update
@@ -570,12 +585,14 @@ paths:
               properties:
                 old_password:
                   type: string
-                  minLength: 1
+                  description: at least 12 characters
+                  minLength: 12
                   maxLength: 128
                   example: 'pass1'
                 password:
                   type: string
-                  minLength: 1
+                  description: at least 12 characters
+                  minLength: 12
                   maxLength: 128
                   example: 'pass4'
         required: true
@@ -763,6 +780,8 @@ paths:
           required: true
           schema:
             type: string
+            minLength: 1
+            maxLength: 128
             example: 'bookTitle77'
       responses:
         '200':
