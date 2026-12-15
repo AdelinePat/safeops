@@ -198,7 +198,8 @@ paths:
                   example: 'name1'
                 password:
                   type: string
-                  minLength: 1
+                  description: at least 12 characters
+                  minLength: 12
                   maxLength: 128
                   example: 'pass1'
                 email:
@@ -247,7 +248,8 @@ paths:
                   example: 'name1'
                 password:
                   type: string
-                  minLength: 1
+                  description: at least 12 characters
+                  minLength: 12
                   maxLength: 128
                   example: 'pass1'
         required: true
@@ -349,6 +351,8 @@ paths:
           required: true
           schema:
             type: string
+            minLength: 1
+            maxLength: 128
             example: 'name1'
       responses:
         '200':
@@ -408,6 +412,8 @@ paths:
           required: true
           schema:
             type: string
+            minLength: 1
+            maxLength: 128
             example: 'name1'
       responses:
         '200':
@@ -482,6 +488,8 @@ paths:
           required: true
           schema:
             type: string
+            minLength: 1
+            maxLength: 128
             example: 'name1'
       requestBody:
         description: field to update
@@ -559,6 +567,8 @@ paths:
           required: true
           schema:
             type: string
+            minLength: 1
+            maxLength: 128
             example: 'name1'
       requestBody:
         description: field to update
@@ -570,12 +580,14 @@ paths:
               properties:
                 old_password:
                   type: string
-                  minLength: 1
+                  description: at least 12 characters
+                  minLength: 12
                   maxLength: 128
                   example: 'pass1'
                 password:
                   type: string
-                  minLength: 1
+                  description: at least 12 characters
+                  minLength: 12
                   maxLength: 128
                   example: 'pass4'
         required: true
@@ -763,6 +775,8 @@ paths:
           required: true
           schema:
             type: string
+            minLength: 1
+            maxLength: 128
             example: 'bookTitle77'
       responses:
         '200':

@@ -43,7 +43,13 @@ def custom_problem_handler(request, error):
     if error.status == 400 and "is a required property" not in message:
         # Connexion's validation messages quote the submitted value (passwords included): never echo it back
         field = re.search(r" - '([^']+)'$", message)
-        message = f"Invalid value for '{field.group(1)}'" if field else "Invalid request body."
+        if field:
+            message = f"Invalid value for '{field.group(1)}'"
+        elif "Failed validating" in message:
+            # URL parameter: Connexion's message holds the value and the whole schema, but not the parameter name
+            message = "Invalid URL parameter."
+        else:
+            message = "Invalid request body."
     return error_response(error.status, message)
 
 

@@ -129,7 +129,7 @@ Then choose the admin password (at least 12 characters). The admin account is cr
 openssl rand -base64 18
 ```
 
-Optionally, set `DEMO_PASSWORD`: in development only, the demo accounts `name1` and `name2` are created with it. Leave it empty to skip them.
+Optionally, set `DEMO_PASSWORD` (at least 12 characters): in development only, the demo accounts `name1` and `name2` are created with it. Leave it empty to skip them.
 
 Your .env file should look something like this:
 
@@ -153,7 +153,7 @@ Compose refuses to start if `SECRET_KEY` or `ADMIN_PASSWORD` is missing, and the
 | `SECRET_KEY`      | none (required) | Signs the JWTs. The app refuses to start if it is missing or shorter than 32 characters.   |
 | `ADMIN_USERNAME`  | `admin`         | Username of the admin account created at startup if it does not exist yet.                 |
 | `ADMIN_PASSWORD`  | none (required) | Password of that admin account. The app refuses to start if it is missing or shorter than 12 characters. Changing it later does not update an existing account. |
-| `DEMO_PASSWORD`   | empty           | Development only: password of the demo accounts `name1` and `name2`. Empty means no demo accounts. |
+| `DEMO_PASSWORD`   | empty           | Development only: password of the demo accounts `name1` and `name2`. Empty means no demo accounts; otherwise the app refuses to start if it is shorter than 12 characters. |
 | `ENVIRONMENT`     | `production`    | Set by Compose to `development` for `vampi-dev`: enables `/createdb`, the demo accounts and the Swagger UI. Any other value is treated as production. |
 | `SERVER_IP`       | `0.0.0.0`       | In the image: address uvicorn listens on inside the container. In `.env`: host address Compose publishes the ports on (`127.0.0.1` by default), and listen address when running `app.py` outside Docker. |
 | `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                         |

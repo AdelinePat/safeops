@@ -116,6 +116,8 @@ class User(db.Model):
         # demo accounts only in development, and only when DEMO_PASSWORD is set
         demo_password = os.getenv('DEMO_PASSWORD', '')
         if IS_DEVELOPMENT and demo_password:
+            if len(demo_password) < 12:
+                raise RuntimeError('DEMO_PASSWORD is too short (at least 12 characters), see .env.example')
             User.create_if_missing("name1", demo_password, "mail1@mail.com")
             User.create_if_missing("name2", demo_password, "mail2@mail.com")
 
