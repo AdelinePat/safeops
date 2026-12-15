@@ -2,4 +2,4 @@ services:
   vampi-secure:
     image: vampi:ci  
     environment:
-      tokentimetolive: "300"
+      tokentimetolive: "3600"
