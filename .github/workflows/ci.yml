@@ -1,14 +1,11 @@
 name: ci
 
-# on:
-#     pull_request:
-#         branches: [main]
-#     push:
-#         branches: [main]
-#     workflow_dispatch:
 on:
-  push:            # temporary: every push while building the pipeline
-  workflow_dispatch:
+    pull_request:
+        branches: [main]
+    push:
+        branches: [main]
+    workflow_dispatch:
 
 permissions:
     contents: read
