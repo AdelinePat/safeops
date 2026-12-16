@@ -24,9 +24,12 @@ jobs:
 
             - name: Use CI image in Compose
               run: |
-                  sed -i '/vampi-secure:/,/^[^ ]/ {
-                    s|build: ./|image: vampi:ci|
-                  }' docker-compose.yaml
+                sed -i '/^[[:space:]]*vampi-secure:/,/^[[:space:]]*vampi-dev:/ {
+                  /^[[:space:]]*build:/s|^\([[:space:]]*\)build:.*$|\1image: vampi:ci|
+                }' docker-compose.yaml
+                
+            - name: Validate Compose configuration
+              run: docker compose config --quiet
             
             - name: Generate integration credentials
               run: |
