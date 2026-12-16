@@ -9,7 +9,7 @@ env:
 jobs:
     scan:
         runs-on: ubuntu-latest
-        timeout-minutes: ${{ vars.CI_MIN_TIMEOUT }}
+        timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
             contents: read
             security-events: write

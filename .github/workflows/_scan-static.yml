@@ -12,7 +12,7 @@ env: # same as docs/SCANS.md
 jobs:
     semgrep:
         runs-on: ubuntu-latest
-        timeout-minutes: ${{ vars.CI_MIN_TIMEOUT }}
+        timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
             contents: read
             security-events: write
@@ -43,7 +43,7 @@ jobs:
 
     trivy-fs:
         runs-on: ubuntu-latest
-        timeout-minutes: ${{ vars.CI_MIN_TIMEOUT }}
+        timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
             contents: read
             security-events: write
@@ -75,7 +75,7 @@ jobs:
 
     gitleaks:
         runs-on: ubuntu-latest
-        timeout-minutes: ${{ vars.CI_MIN_TIMEOUT }}
+        timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
             contents: read
             security-events: write
@@ -104,7 +104,7 @@ jobs:
 
     hadolint:
         runs-on: ubuntu-latest
-        timeout-minutes: ${{ vars.CI_MIN_TIMEOUT }}
+        timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
             contents: read
             security-events: write
