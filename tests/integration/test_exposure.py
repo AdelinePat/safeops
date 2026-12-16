@@ -60,7 +60,6 @@ def test_malformed_json_body_gives_a_clean_400(api):
 
 
 # IT-14: X-Content-Type-Options on every response, errors included (#34)
-@pytest.mark.xfail(reason=HEADERS_REGRESSION)
 @pytest.mark.parametrize("method,path,status", HEADER_PROBES, ids=PROBE_IDS)
 def test_it14_nosniff_header_on_every_response(api, method, path, status):
     resp = api.request(method, path)
@@ -69,7 +68,6 @@ def test_it14_nosniff_header_on_every_response(api, method, path, status):
 
 
 # IT-15: Cross-Origin-Resource-Policy on every response (#36)
-@pytest.mark.xfail(reason=HEADERS_REGRESSION)
 @pytest.mark.parametrize("method,path,status", HEADER_PROBES, ids=PROBE_IDS)
 def test_it15_corp_header_on_every_response(api, method, path, status):
     resp = api.request(method, path)
@@ -78,7 +76,6 @@ def test_it15_corp_header_on_every_response(api, method, path, status):
 
 
 # IT-15: no Server header, so no server name or version (#35)
-@pytest.mark.xfail(reason=HEADERS_REGRESSION)
 @pytest.mark.parametrize("method,path,status", HEADER_PROBES, ids=PROBE_IDS)
 def test_it15_no_server_header(api, method, path, status):
     resp = api.request(method, path)

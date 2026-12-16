@@ -32,6 +32,6 @@ zap/**
 .semgrep/**
 
 # Tests (run from outside the container, never shipped)
-tests
+tests/**
 requirements-dev.txt
 .pytest_cache
