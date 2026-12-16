@@ -17,7 +17,7 @@ env:
 jobs:
   zap:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: vars.CI_MAX_TIMEOUT
     permissions:
       contents: read
     steps:
