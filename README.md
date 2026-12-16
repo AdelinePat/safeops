@@ -18,48 +18,47 @@ books (title + private secret). Only the owner can read a book's secret.
 
 ## 2. Tech stack
 
-| Layer          | Technology                                                                    | Source                         |
-| -------------- | ----------------------------------------------------------------------------- | ------------------------------ |
-| Language       | Python 3.12.16 (Alpine image)                                                 | Dockerfile                     |
-| Framework      | Connexion 3.4.0 (ASGI) on Flask 3.1.3, served by uvicorn                      | requirements.txt               |
-| Validation     | jsonschema 4.26.0 (request bodies)                                            | requirements.txt               |
-| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/` (development only) | config.py                  |
-| ORM / DB       | Flask-SQLAlchemy 3.1.1 / SQLAlchemy 2.0.59, SQLite file `database/database.db` | config.py                     |
-| Auth           | JWT via PyJWT 2.15.1                                                          | requirements.txt               |
+| Layer          | Technology                                                                                                                                                           | Source                                             |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Language       | Python 3.12.16 (Alpine image)                                                                                                                                        | Dockerfile                                         |
+| Framework      | Connexion 3.4.0 (ASGI) on Flask 3.1.3, served by uvicorn                                                                                                             | requirements.txt                                   |
+| Validation     | jsonschema 4.26.0 (request bodies)                                                                                                                                   | requirements.txt                                   |
+| API contract   | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI on `/ui/` (development only)                                                                                    | config.py                                          |
+| ORM / DB       | Flask-SQLAlchemy 3.1.1 / SQLAlchemy 2.0.59, SQLite file `database/database.db`                                                                                       | config.py                                          |
+| Auth           | JWT via PyJWT 2.15.1                                                                                                                                                 | requirements.txt                                   |
 | Runtime config | env vars `SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`, `ENVIRONMENT`, `SERVER_IP`, `tokentimetolive`, loaded from `.env` by python-dotenv 1.2.4 | config.py, app.py, Dockerfile, docker-compose.yaml |
-| Packaging      | Single-stage Dockerfile, Docker Compose (production + development services)   | repo root                      |
+| Packaging      | Single-stage Dockerfile, Docker Compose (production + development services)                                                                                          | repo root                                          |
 
 ## 3. Components
 
-| Component              | Role                                                                                                                                             |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app.py`               | Entrypoint. Creates the missing tables and the accounts defined in the environment at startup, starts the server with uvicorn on port 5000 (`SERVER_IP`); there is no interactive debugger |
-| `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY` (required, 32+ characters), `IS_DEVELOPMENT` (only place that reads `ENVIRONMENT`), error handlers, loads the OpenAPI spec |
-| `openapi_specs/`       | API definition, routes are generated from it; protected routes declare `security: bearerAuth`                                                   |
-| `api_views/`           | Route handlers: `main.py` (home, `/createdb`), `users.py` (auth, users, JWT check, `get_current_user` / `get_admin_user` helpers), `books.py` (books), `json_schemas.py` (request body schemas) |
+| Component              | Role                                                                                                                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.py`               | Entrypoint. Creates the missing tables and the accounts defined in the environment at startup, starts the server with uvicorn on port 5000 (`SERVER_IP`); there is no interactive debugger           |
+| `config.py`            | Builds the Connexion app, DB connection, `SECRET_KEY` (required, 32+ characters), `IS_DEVELOPMENT` (only place that reads `ENVIRONMENT`), error handlers, loads the OpenAPI spec                     |
+| `openapi_specs/`       | API definition, routes are generated from it; protected routes declare `security: bearerAuth`                                                                                                        |
+| `api_views/`           | Route handlers: `main.py` (home, `/createdb`), `users.py` (auth, users, JWT check, `get_current_user` / `get_admin_user` helpers), `books.py` (books), `json_schemas.py` (request body schemas)      |
 | `models/`              | SQLAlchemy models: `user_model.py` (User, password hashing, JWT encode/decode, `bearer_info` for Connexion, accounts created from the environment), `books_model.py` (Book, one user has many books) |
-| `database/database.db` | SQLite store for users and books, kept in a Docker volume                                                                                        |
-| `Dockerfile`           | Single-stage build on `python:3.12.16-alpine`, pip removed after install, runs as a non-root user (UID 10001)                                    |
-| `docker-compose.yaml`  | `vampi-secure` (:5001, production) and `vampi-dev` (:5003, development)                                                                          |
+| `database/database.db` | SQLite store for users and books, kept in a Docker volume                                                                                                                                            |
+| `Dockerfile`           | Single-stage build on `python:3.12.16-alpine`, pip removed after install, runs as a non-root user (UID 10001)                                                                                        |
+| `docker-compose.yaml`  | `vampi-secure` (:5001, production) and `vampi-dev` (:5003, development)                                                                                                                              |
 
 ## 4. Endpoints
 
-| **Action** |           **Path**            |                              **Details**                               |   **Access**   |
-| :--------: | :---------------------------: | :--------------------------------------------------------------------: | :------------: |
-|    GET     |           /createdb           | Resets the database with the admin and demo accounts (404 outside dev) |  Development   |
-|    GET     |               /               |                               VAmPI home                               |     Public     |
-|    GET     |              /me              |                  Displays the user that is logged in                   |     Token      |
-|    GET     |           /users/v1           |               Displays all users with basic information                |     Admin      |
-|    GET     |       /users/v1/\_debug       |          Displays username, email and admin flag of all users          |     Admin      |
-|    POST    |      /users/v1/register       |                           Register new user                            |     Public     |
-|    POST    |        /users/v1/login        |                             Login to VAmPI                             |     Public     |
-|    GET     |     /users/v1/{username}      |      Displays your own user (any user for admins, 404 otherwise)       | Token / Admin  |
-|   DELETE   |     /users/v1/{username}      |                        Deletes user by username                        |     Admin      |
-|    PUT     |  /users/v1/{username}/email   |                      Update a single users email                       |     Token      |
-|    PUT     | /users/v1/{username}/password |                         Update users password                          |     Token      |
-|    GET     |           /books/v1           |               Retrieves your books (all books for admins)              |     Token      |
-|    POST    |           /books/v1           |                              Add new book                              |     Token      |
-|    GET     |       /books/v1/{book}        |              Retrieves one of your books along with secret             |     Token      |
+| **Action** | **Path**                        | **Details**                                                            | **Access**    |
+| ---------- | ------------------------------- | ---------------------------------------------------------------------- | ------------- |
+| GET        | `/`                             | VAmPI home                                                             | Public        |
+| GET        | `/me`                           | Displays the user that is logged in                                    | Token         |
+| GET        | `/users/v1`                     | Displays all users with basic information                              | Admin         |
+| GET        | `/users/v1/\_debug`             | Displays username, email and admin flag of all users                   | Admin         |
+| POST       | `/users/v1/register`            | Register new user                                                      | Public        |
+| POST       | `/users/v1/login`               | Login to VAmPI                                                         | Public        |
+| GET        | `/users/v1/{username}`          | Displays your own user (any user for admins, 404 otherwise)            | Token / Admin |
+| DELETE     | `/users/v1/{username}`          | Deletes user by username                                               | Admin         |
+| PUT        | `/users/v1/{username}/email`    | Update a single users email                                            | Token         |
+| PUT        | `/users/v1/{username}/password` | Update users password                                                  | Token         |
+| GET        | `/books/v1`                     | Retrieves your books (all books for admins)                            | Token         |
+| POST       | `/books/v1`                     | Add new book                                                           | Token         |
+| GET        | `/books/v1/{book}`              | Retrieves one of your books along with secret                          | Token         |
 
 "Token" means a valid JWT in the `Authorization: Bearer` header; a missing, invalid or expired token gets a 401, and a non-admin on an admin route gets a 403.
 
@@ -150,16 +149,16 @@ Compose refuses to start if `SECRET_KEY` or `ADMIN_PASSWORD` is missing, and the
 
 ### Environment variables
 
-| Variable          | Default (image) | Role                                                                                       |
-| ----------------- | --------------- | ------------------------------------------------------------------------------------------ |
-| `SECRET_KEY`      | none (required) | Signs the JWTs. The app refuses to start if it is missing or shorter than 32 characters.   |
-| `ADMIN_USERNAME`  | `admin`         | Username of the admin account created at startup if it does not exist yet.                 |
-| `ADMIN_PASSWORD`  | none (required) | Password of that admin account. The app refuses to start if it is missing or shorter than 12 characters. Changing it later does not update an existing account. |
-| `DEMO_PASSWORD`   | empty           | Development only: password of the demo accounts `name1` and `name2`. Empty means no demo accounts; otherwise the app refuses to start if it is shorter than 12 characters. |
-| `ENVIRONMENT`     | `production`    | Set by Compose to `development` for `vampi-dev`: enables `/createdb`, the demo accounts and the Swagger UI. Any other value is treated as production. |
-| `SERVER_IP`       | `0.0.0.0`       | In the image: address uvicorn listens on inside the container. In `.env`: host address Compose publishes the ports on (`127.0.0.1` by default), and listen address when running `app.py` outside Docker. |
-| `tokentimetolive` | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                         |
-| `RATE_LIMIT_ENABLED` | on (unset) | Rate limiting of `register`, `login` and `update_password` (5 requests per minute per IP). Only an explicit `false` or `0` turns it off, which `docker-compose.dast.yaml` does for the ZAP scan; leave it unset everywhere else. |
+| Variable             | Default (image) | Role                                                                                                                                                                                                                             |
+| -------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SECRET_KEY`         | none (required) | Signs the JWTs. The app refuses to start if it is missing or shorter than 32 characters.                                                                                                                                         |
+| `ADMIN_USERNAME`     | `admin`         | Username of the admin account created at startup if it does not exist yet.                                                                                                                                                       |
+| `ADMIN_PASSWORD`     | none (required) | Password of that admin account. The app refuses to start if it is missing or shorter than 12 characters. Changing it later does not update an existing account.                                                                  |
+| `DEMO_PASSWORD`      | empty           | Development only: password of the demo accounts `name1` and `name2`. Empty means no demo accounts; otherwise the app refuses to start if it is shorter than 12 characters.                                                       |
+| `ENVIRONMENT`        | `production`    | Set by Compose to `development` for `vampi-dev`: enables `/createdb`, the demo accounts and the Swagger UI. Any other value is treated as production.                                                                            |
+| `SERVER_IP`          | `0.0.0.0`       | In the image: address uvicorn listens on inside the container. In `.env`: host address Compose publishes the ports on (`127.0.0.1` by default), and listen address when running `app.py` outside Docker.                         |
+| `tokentimetolive`    | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                                                                                                                                                               |
+| `RATE_LIMIT_ENABLED` | on (unset)      | Rate limiting of `register`, `login` and `update_password` (5 requests per minute per IP). Only an explicit `false` or `0` turns it off, which `docker-compose.dast.yaml` does for the ZAP scan; leave it unset everywhere else. |
 
 ### Run both services
 
