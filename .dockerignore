@@ -30,3 +30,8 @@ zap/**
 # Linting / pre-commit
 .pre-commit-config.yaml
 .semgrep/**
+
+# Tests (run from outside the container, never shipped)
+tests
+requirements-dev.txt
+.pytest_cache

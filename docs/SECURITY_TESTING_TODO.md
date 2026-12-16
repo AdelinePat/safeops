@@ -114,26 +114,28 @@ Open findings get a test too, marked as expected to fail. When the finding is fi
 
 Status: **todo** (should pass), **xfail** (finding still open, test written first).
 
+The tests are in [tests/integration](../tests/integration/README.md). Finding numbers below follow [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (the header findings are #34 to #36 there).
+
 | ID | Test | Finding | Status |
 | --- | --- | --- | --- |
-| IT-01 | Protected routes answer 401 without a token and with an invalid token | #22, #4 | todo |
-| IT-02 | Registering with `admin: true` does not create an admin user | #7 | todo |
-| IT-03 | Login gives the same error for an unknown user and a wrong password | #11 | todo |
-| IT-04 | Password change is refused without the correct old password | #15 | todo |
-| IT-05 | User A cannot change user B's password or email | #4 | todo |
-| IT-06 | User A cannot read the secret of a book owned by user B | #8 | todo |
-| IT-07 | A SQL injection payload as username returns no data and no 500 | #3 | todo |
-| IT-08 | `/users/v1/_debug` never contains `password` fields | #9 | todo |
-| IT-09 | `/ui/` and the spec answer 404 in production | #27 | todo |
-| IT-10 | A username with quotes returns valid JSON | #16 | xfail |
-| IT-11 | `/users/v1/_debug` requires authentication | #5 | xfail |
-| IT-12 | `/createdb` requires authentication | #6 | xfail |
-| IT-13 | Rate limit: many failed logins in a row end with a 429 | #13 | xfail |
-| IT-14 | Responses carry `X-Content-Type-Options: nosniff` (also on 401 and 404) | #32 | xfail until the hook exists |
-| IT-15 | Responses carry `Cross-Origin-Resource-Policy` and no `Server` version | #33, #34 | xfail until the hook exists |
-| IT-16 | A crafted email on `update_email` answers within a time limit (ReDoS) | #12 | xfail |
-| IT-17 | An expired token is refused | #29 | later (needs a short token lifetime) |
-| IT-18 | A token stops working after logout | #17 | later (no logout exists, needs a design first) |
+| IT-01 | Protected routes answer 401 without a token and with an invalid token | #22, #4, #1 | written |
+| IT-02 | Registering with `admin: true` does not create an admin user | #7 | written |
+| IT-03 | Login gives the same error for an unknown user and a wrong password | #11 | written |
+| IT-04 | Password change is refused without the correct old password | #15 | written |
+| IT-05 | User A cannot change user B's password or email | #4, #41 | written |
+| IT-06 | User A cannot read the secret of a book owned by user B | #8 | written |
+| IT-07 | A SQL injection payload as username returns no data and no 500 | #3 | written |
+| IT-08 | `/users/v1/_debug` never contains `password` fields | #9 | written |
+| IT-09 | `/ui/` and the spec answer 404 in production | #27 | written |
+| IT-10 | A username with quotes returns valid JSON | #16 | written (fixed, passes) |
+| IT-11 | `/users/v1/_debug` requires authentication | #5 | written (fixed, passes) |
+| IT-12 | `/createdb` answers 404 in production, like an unknown route | #6 | written (fixed, passes) |
+| IT-13 | Rate limit: many failed logins in a row end with a 429 | #13 | written, xfail until PR #23 |
+| IT-14 | Responses carry `X-Content-Type-Options: nosniff` (also on 401 and 404) | #34 | written, xfail until PR #23 |
+| IT-15 | Responses carry `Cross-Origin-Resource-Policy` and no `Server` header | #35, #36 | written, xfail until PR #23 |
+| IT-16 | A crafted email on `update_email` answers within a time limit (ReDoS) | #12 | written (fixed, passes) |
+| IT-17 | An expired token is refused | #29 | written (forged expired token, signed with the run's `SECRET_KEY`) |
+| IT-18 | A token stops working after logout | #17 | not written: no logout, #17 is an accepted risk |
 
 Notes on the harder ones:
 
@@ -149,7 +151,7 @@ Cheap checks on the same image, run in the same job:
 | --- | --- | --- | --- |
 | IC-01 | Container runs as UID 10001, not root | #18 | `docker run --rm --entrypoint id vampi:ci -u` |
 | IC-02 | No `.git` or database file in the image | #19 | `docker run --rm --entrypoint ls vampi:ci -a /vampi` |
-| IC-03 | The image defines a `HEALTHCHECK` | #31 | `docker inspect` on `.Config.Healthcheck` |
+| IC-03 | The image defines a `HEALTHCHECK` | #33 | `docker inspect` on `.Config.Healthcheck` |
 
 ### Findings that integration tests cannot cover
 

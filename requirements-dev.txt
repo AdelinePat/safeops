@@ -1,0 +1,4 @@
+# Integration tests only (tests/integration). Never installed in the image.
+pytest==9.2.0
+requests==2.34.2
+PyJWT==2.15.1

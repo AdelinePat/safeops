@@ -18,6 +18,7 @@ How and when the CI pipeline runs the checks below is described in [docs/PIPELIN
 | 8   | Vulnerability scan  | Trivy (repository files, built image)             | CI, manual   | Yes (CI)          |
 | 9   | Dockerfile lint     | Hadolint                                          | CI           | Yes               |
 | 10  | DAST                | OWASP ZAP                                         | CI           | Partial (see 10)  |
+| 11  | Integration tests   | pytest, `tests/integration/run.sh`                | Manual       | No (see 11)       |
 
 Setup: see [CONTRIBUTING.md](CONTRIBUTING.md), section 5. Run every hook on the whole repository with:
 
@@ -88,3 +89,9 @@ pre-commit run --all-files
 - **Limitations:** warnings do not fail the job, so the check only proves that the scan ran, not that no finding exists. Reports must be read by hand (workflow artifact and run summary). Only covers the routes described in the spec. Open findings are tracked in [SECURITY_AUDIT](./docs/SECURITY_AUDIT.md).
 
 See [SECURITY_AUDIT](./docs/SECURITY_AUDIT.md#first-commit-of-the-application-code) for more details on the mitigations
+
+## 11. Integration tests
+
+- **Purpose:** prove that the fixed findings stay fixed (broken authorization, mass assignment, token checks, password policy, hidden debug routes, image hardening), which no scanner checks again.
+- **Method and tool:** black-box pytest suite in [tests/integration](./tests/integration/README.md), run against a throwaway container of the built image. One test per finding; a test for an open finding is marked `xfail` with strict mode, so the run turns red the day the fix lands and the mark must be removed.
+- **Limitations:** not in CI yet, so it only runs when someone runs it. Covers the logic visible from outside: password storage, code patterns and dependencies stay with Semgrep, Trivy and review.
