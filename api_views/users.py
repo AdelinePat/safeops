@@ -2,7 +2,7 @@ import re
 import jsonschema
 import jwt
 
-from config import db, vuln_app
+from config import db, vuln_app, limiter
 from api_views.json_schemas import *
 from flask import jsonify, Response, request, json
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -58,6 +58,7 @@ def get_by_username(username):
     return Response(json.dumps(user.json()), 200, mimetype="application/json")
 
 
+@limiter.limit("5 per minute")
 def register_user():
     request_data = request.get_json()
     # validate the data are in the correct form
@@ -83,6 +84,7 @@ def register_user():
     return Response(json.dumps(responseObject), 200, mimetype="application/json")
 
 
+@limiter.limit("5 per minute")
 def login_user():
     request_data = request.get_json()
 
@@ -182,6 +184,7 @@ def update_email(username):
     return Response(status=204)
 
 
+@limiter.limit("5 per minute")
 def update_password(username):
     request_data = request.get_json()
     try:

@@ -36,7 +36,7 @@ services:
     PYTHONDONTWRITEBYTECODE: 1
     tokentimetolive: 300
   command: ["-m", "uvicorn", "app:vuln_app",
-          "--host=0.0.0.0", "--port=5000", "--reload"]
+          "--host=0.0.0.0", "--port=5000", "--reload", "--no-server-header"]
 
 volumes:
   sqlite-db-dev:

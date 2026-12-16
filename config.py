@@ -5,9 +5,12 @@ import logging
 from http import HTTPStatus
 import connexion
 from flask_sqlalchemy import SQLAlchemy
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from connexion.exceptions import ProblemException
 from connexion.lifecycle import ConnexionResponse
+from connexion.middleware import MiddlewarePosition
 from connexion.options import SwaggerUIOptions
 from dotenv import load_dotenv
 load_dotenv()
@@ -27,6 +30,13 @@ if len(secret_key) < 32:
 vuln_app.app.config['SECRET_KEY'] = secret_key
 # start the db
 db = SQLAlchemy(vuln_app.app)
+
+# rate limiting switch (#13): on unless explicitly disabled; only the DAST scan turns it off
+RATE_LIMIT_ENABLED = os.getenv('RATE_LIMIT_ENABLED', 'true').strip().lower() not in ('false', '0')
+
+# one counter per client IP, kept in memory (a single uvicorn process per container)
+limiter = Limiter(get_remote_address, app=vuln_app.app, storage_uri="memory://",
+                  enabled=RATE_LIMIT_ENABLED, headers_enabled=True)
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +76,35 @@ def internal_error_handler(request, error):
 vuln_app.add_error_handler(ProblemException, custom_problem_handler)
 vuln_app.add_error_handler(StarletteHTTPException, http_error_handler)
 vuln_app.add_error_handler(Exception, internal_error_handler)
+
+
+class SecurityHeadersMiddleware:
+    # adds security headers to every HTTP response, including the errors built by Connexion (#34, #36)
+    HEADERS = [
+        (b"x-content-type-options", b"nosniff"),            # #34: browsers must not guess the content type
+        (b"cross-origin-resource-policy", b"same-origin"),  # #36: other sites cannot load our responses
+    ]
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                names = {name for name, _ in self.HEADERS}
+                headers = [h for h in message.get("headers", []) if h[0].lower() not in names]
+                message["headers"] = headers + self.HEADERS
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+# placed before the exception middleware so that error responses (400, 401, 404, 405, 429, 500) get the headers too
+vuln_app.add_middleware(SecurityHeadersMiddleware, position=MiddlewarePosition.BEFORE_EXCEPTION)
 
 # Swagger UI (/ui/) and the raw spec (/openapi.json) only in development
 vuln_app.add_api('openapi3.yml', swagger_ui_options=SwaggerUIOptions(swagger_ui=IS_DEVELOPMENT, serve_spec=IS_DEVELOPMENT))
