@@ -28,14 +28,14 @@ jobs:
                   /^[[:space:]]*build:/s|^\([[:space:]]*\)build:.*$|\1image: vampi:ci|
                 }' docker-compose.yaml
                 
-            - name: Validate Compose configuration
-              run: docker compose config --quiet
-            
             - name: Generate integration credentials
               run: |
                 echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
                 echo "ADMIN_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
                 echo "RATE_LIMIT_ENABLED=false" >> "$GITHUB_ENV"
+                
+            - name: Validate Compose configuration
+              run: docker compose config --quiet
 
             - name: Run integration tests
               run: docker compose up --exit-code-from tests tests

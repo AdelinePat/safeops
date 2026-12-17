@@ -1,0 +1,49 @@
+name: Load cached Docker image
+description: Restore an image from the Actions cache, or pull it once and cache it.
+
+inputs:
+  image:
+    description: Full image reference including tag (e.g. semgrep/semgrep:1.188.0)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Compute cache names
+      id: names
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        safe=$(echo "$IMAGE" | tr '/:@' '___')
+        mkdir -p "$RUNNER_TEMP/image-cache"
+        echo "file=$RUNNER_TEMP/image-cache/$safe.tar" >> "$GITHUB_OUTPUT"
+        echo "key=docker-image-$safe" >> "$GITHUB_OUTPUT"
+
+    - name: Restore
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.names.outputs.file }}
+        key: ${{ steps.names.outputs.key }}
+
+    - name: Load from cache
+      if: steps.restore.outputs.cache-hit == 'true'
+      shell: bash
+      run: docker load -i "${{ steps.names.outputs.file }}"
+
+    - name: Pull and save (cache miss)
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        docker pull "$IMAGE"
+        docker save "$IMAGE" -o "${{ steps.names.outputs.file }}"
+
+    - name: Save cache (cache miss)
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.names.outputs.file }}
+        key: ${{ steps.names.outputs.key }}

@@ -3,6 +3,9 @@ name: build-image
 on:
     workflow_call:
 
+env:
+    PYTHON_IMAGE: python:3.12.16-alpine # same as the one in Dockerfile FROM line
+
 jobs:
     build:
         runs-on: ubuntu-latest
@@ -13,6 +16,10 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+                  
+            - uses: ./.github/cached-image
+              with:
+                  image: ${{ env.PYTHON_IMAGE }}
 
             - name: Build image
               run: docker build -t vampi:ci .
