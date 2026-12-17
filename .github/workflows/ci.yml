@@ -24,6 +24,12 @@ jobs:
             contents: read
         uses: ./.github/workflows/_build-image.yml
 
+    integration:
+        needs: build
+        permissions:
+            contents: read
+        uses: ./.github/workflows/_integration-tests.yml
+
     image-scan:
         needs: build
         permissions:

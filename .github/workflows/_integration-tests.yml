@@ -1,0 +1,69 @@
+name: integration-tests
+
+on:
+    workflow_call:
+
+env:
+    PYTHON_IMAGE: python:3.12.16-alpine # same as the one in Dockerfile and tests/integration/Dockerfile FROM line
+
+jobs:
+    integration:
+        runs-on: ubuntu-latest
+        timeout-minutes: ${{ fromJSON(vars.CI_MAX_TIMEOUT) }}
+        permissions:
+            contents: read
+
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: ./.github/cached-image
+              with:
+                  image: ${{ env.PYTHON_IMAGE }}
+
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: vampi-image
+
+            - name: Load application image
+              run: docker load < vampi-ci.tar.gz
+
+            - name: Use CI image in Compose
+              run: |
+                sed -i '/^[[:space:]]*vampi-secure:/,/^[[:space:]]*vampi-dev:/ {
+                  /^[[:space:]]*build:/s|^\([[:space:]]*\)build:.*$|\1image: vampi:ci|
+                }' docker-compose.yaml
+                
+            - name: Generate integration credentials
+              run: |
+                echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+                echo "ADMIN_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+                echo "RATE_LIMIT_ENABLED=false" >> "$GITHUB_ENV"
+
+            - name: Validate Compose configuration
+              run: docker compose config --quiet
+
+            - name: Start the app
+              run: docker compose up -d --no-build vampi-secure
+
+            - name: Wait for the app
+              run: |
+                for i in $(seq 1 30); do
+                  if curl -fs -o /dev/null "http://127.0.0.1:5001/"; then exit 0; fi
+                  sleep 2
+                done
+                echo "App did not start"
+                docker compose logs vampi-secure
+                exit 1
+
+            - name: Run integration tests
+              run: docker compose up --exit-code-from tests tests
+
+            - name: App logs
+              if: failure()
+              run: docker compose logs vampi-secure
+
+            - name: Cleanup
+              if: always()
+              run: docker compose down -v && docker compose --profile integration down -v

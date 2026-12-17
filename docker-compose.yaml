@@ -13,6 +13,7 @@ services:
     SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
     ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
     ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+    RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
 
  # Development environment
  vampi-dev:
@@ -37,6 +38,24 @@ services:
     tokentimetolive: 300
   command: ["-m", "uvicorn", "app:vuln_app",
           "--host=0.0.0.0", "--port=5000", "--reload", "--no-server-header"]
+
+ tests:
+  profiles: [integration]
+  build: ./tests/integration
+  depends_on:
+    vampi-secure:
+      condition: service_started
+  volumes:
+    - type: bind
+      source: ./tests/integration
+      target: /tests
+      read_only: true
+  environment:
+    APP_URL: http://vampi-secure:5000
+    SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+    ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+    RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
 
 volumes:
   sqlite-db-dev:

@@ -1,141 +1,140 @@
 name: dast
 
 on:
-  workflow_call:
+    workflow_call:
 
 env:
-  # ZAP 2.17.1, "stable" tag, digest pulled 2026-12-13
-  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
-  APP_URL: http://127.0.0.1:5001
-  COMPOSE: docker compose -f docker-compose.yaml -f docker-compose.dast.yaml
-  # needed by the app container at startup (it creates the admin account); not used by the scan
-  ADMIN_USERNAME: admin
-  ADMIN_PASSWORD: admin-password
-  # the scan user: the spec examples use "name1", so ZAP hits a real user
-  SCAN_USER: name1
+    # ZAP 2.17.1, "stable" tag, digest pulled 2026-12-13
+    ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+    APP_URL: http://127.0.0.1:5001
+    COMPOSE: docker compose -f docker-compose.yaml -f docker-compose.dast.yaml
+    # needed by the app container at startup (it creates the admin account); not used by the scan
+    ADMIN_USERNAME: admin
+    ADMIN_PASSWORD: admin-password
+    # the scan user: the spec examples use "name1", so ZAP hits a real user
+    SCAN_USER: name1
 
 jobs:
-  zap:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
+    zap:
+        runs-on: ubuntu-latest
+        timeout-minutes: ${{ fromJSON(vars.CI_MAX_TIMEOUT) }}
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+            - name: Generate a throwaway SECRET_KEY
+              run: echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
-      - name: Generate a throwaway SECRET_KEY
-        run: echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+            - name: Pull ZAP image
+              run: docker pull "$ZAP_IMAGE"
 
-      - name: Pull ZAP image
-        run: docker pull "$ZAP_IMAGE"
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: vampi-image
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: vampi-image
+            - name: Load image
+              run: docker load < vampi-ci.tar.gz
 
-      - name: Load image
-        run: docker load < vampi-ci.tar.gz
+            - name: Start the app
+              run: $COMPOSE up -d --no-build vampi-secure
 
-      - name: Start the app
-        run: $COMPOSE up -d --no-build vampi-secure
+            - name: Wait for the app
+              run: |
+                  for i in $(seq 1 30); do
+                    if curl -fs -o /dev/null "$APP_URL/"; then exit 0; fi
+                    sleep 2
+                  done
+                  echo "App did not start"
+                  $COMPOSE logs vampi-secure
+                  exit 1
 
-      - name: Wait for the app
-        run: |
-          for i in $(seq 1 30); do
-            if curl -fs -o /dev/null "$APP_URL/"; then exit 0; fi
-            sleep 2
-          done
-          echo "App did not start"
-          $COMPOSE logs vampi-secure
-          exit 1
+            - name: Create the scan user and log in
+              run: |
+                  SCAN_PASS="$(openssl rand -hex 16)"
+                  echo "::add-mask::$SCAN_PASS"
 
-      - name: Create the scan user and log in
-        run: |
-          SCAN_PASS="$(openssl rand -hex 16)"
-          echo "::add-mask::$SCAN_PASS"
+                  jq -n --arg u "$SCAN_USER" --arg p "$SCAN_PASS" \
+                    '{username:$u,password:$p,email:"zap@example.com"}' \
+                    | curl -s -X POST "$APP_URL/users/v1/register" \
+                        -H "Content-Type: application/json" -d @- > /dev/null
 
-          jq -n --arg u "$SCAN_USER" --arg p "$SCAN_PASS" \
-            '{username:$u,password:$p,email:"zap@example.com"}' \
-            | curl -s -X POST "$APP_URL/users/v1/register" \
-                -H "Content-Type: application/json" -d @- > /dev/null
+                  TOKEN=$(jq -n --arg u "$SCAN_USER" --arg p "$SCAN_PASS" \
+                    '{username:$u,password:$p}' \
+                    | curl -s -X POST "$APP_URL/users/v1/login" \
+                        -H "Content-Type: application/json" -d @- \
+                    | jq -r '.auth_token')
 
-          TOKEN=$(jq -n --arg u "$SCAN_USER" --arg p "$SCAN_PASS" \
-            '{username:$u,password:$p}' \
-            | curl -s -X POST "$APP_URL/users/v1/login" \
-                -H "Content-Type: application/json" -d @- \
-            | jq -r '.auth_token')
+                  # a failed login answers HTTP 200 without a token, so check the value itself
+                  if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+                    echo "Login failed: no token"
+                    exit 1
+                  fi
+                  echo "::add-mask::$TOKEN"
+                  echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
 
-          # a failed login answers HTTP 200 without a token, so check the value itself
-          if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
-            echo "Login failed: no token"
-            exit 1
-          fi
-          echo "::add-mask::$TOKEN"
-          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
+            - name: Check the token and add a book for ZAP to find
+              run: |
+                  code=$(curl -s -o /dev/null -w '%{http_code}' "$APP_URL/me" \
+                    -H "Authorization: Bearer $TOKEN")
+                  echo "GET /me: HTTP $code"
+                  if [ "$code" != "200" ]; then
+                    echo "Token rejected: the scan would run unauthenticated"
+                    exit 1
+                  fi
+                  jq -n '{book_title:"bookTitle77",secret:"zap-secret"}' \
+                    | curl -s -X POST "$APP_URL/books/v1" \
+                        -H "Authorization: Bearer $TOKEN" \
+                        -H "Content-Type: application/json" -d @- > /dev/null
 
-      - name: Check the token and add a book for ZAP to find
-        run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$APP_URL/me" \
-            -H "Authorization: Bearer $TOKEN")
-          echo "GET /me: HTTP $code"
-          if [ "$code" != "200" ]; then
-            echo "Token rejected: the scan would run unauthenticated"
-            exit 1
-          fi
-          jq -n '{book_title:"bookTitle77",secret:"zap-secret"}' \
-            | curl -s -X POST "$APP_URL/books/v1" \
-                -H "Authorization: Bearer $TOKEN" \
-                -H "Content-Type: application/json" -d @- > /dev/null
+            - name: Prepare the ZAP plan
+              run: |
+                  mkdir -p scan-output
+                  sed "s|__TOKEN__|$TOKEN|" zap/plan.tmpl.yaml > scan-output/plan.yaml
+                  chmod a+w scan-output scan-output/*
 
-      - name: Prepare the ZAP plan
-        run: |
-          mkdir -p scan-output
-          sed "s|__TOKEN__|$TOKEN|" zap/plan.tmpl.yaml > scan-output/plan.yaml
-          chmod a+w scan-output scan-output/*
+            - name: Run ZAP
+              run: |
+                  docker run --rm --network container:vampi-secure \
+                    -v "$PWD/scan-output:/zap/wrk:rw" \
+                    -v "$PWD/openapi_specs/openapi3.yml:/zap/spec/openapi3.yml:ro" \
+                    "$ZAP_IMAGE" \
+                    zap.sh -cmd -autorun /zap/wrk/plan.yaml
 
-      - name: Run ZAP
-        run: |
-          docker run --rm --network container:vampi-secure \
-            -v "$PWD/scan-output:/zap/wrk:rw" \
-            -v "$PWD/openapi_specs/openapi3.yml:/zap/spec/openapi3.yml:ro" \
-            "$ZAP_IMAGE" \
-            zap.sh -cmd -autorun /zap/wrk/plan.yaml
+            - name: Count the status codes the app answered
+              if: always()
+              run: |
+                  echo "### Status codes seen by the app" >> "$GITHUB_STEP_SUMMARY"
+                  echo '```' >> "$GITHUB_STEP_SUMMARY"
+                  $COMPOSE logs vampi-secure | grep -oE '" [0-9]{3}' | sort | uniq -c >> "$GITHUB_STEP_SUMMARY" || true
+                  echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Count the status codes the app answered
-        if: always()
-        run: |
-          echo "### Status codes seen by the app" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          $COMPOSE logs vampi-secure | grep -oE '" [0-9]{3}' | sort | uniq -c >> "$GITHUB_STEP_SUMMARY" || true
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+            - name: Add report to the run summary
+              if: always()
+              run: |
+                  if [ -f scan-output/zap-report.md ]; then
+                    cat scan-output/zap-report.md >> "$GITHUB_STEP_SUMMARY"
+                  fi
 
-      - name: Add report to the run summary
-        if: always()
-        run: |
-          if [ -f scan-output/zap-report.md ]; then
-            cat scan-output/zap-report.md >> "$GITHUB_STEP_SUMMARY"
-          fi
+            - name: Remove the rendered plan (it contains the token)
+              if: always()
+              run: rm -f scan-output/plan.yaml
 
-      - name: Remove the rendered plan (it contains the token)
-        if: always()
-        run: rm -f scan-output/plan.yaml
+            - name: Upload ZAP reports
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: zap-report
+                  path: |
+                      scan-output/zap-report.html
+                      scan-output/zap-report.json
+                      scan-output/zap-report.md
+                  retention-days: 14
 
-      - name: Upload ZAP reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: zap-report
-          path: |
-            scan-output/zap-report.html
-            scan-output/zap-report.json
-            scan-output/zap-report.md
-          retention-days: 14
-
-      - name: App logs and cleanup
-        if: always()
-        run: |
-          $COMPOSE logs vampi-secure || true
-          $COMPOSE down -v || true
+            - name: App logs and cleanup
+              if: always()
+              run: |
+                  $COMPOSE logs vampi-secure || true
+                  $COMPOSE down -v || true
