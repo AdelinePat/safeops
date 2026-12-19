@@ -1,7 +1,6 @@
 services:
  # Production environment
  vampi-secure:
-  profiles: [prod,integration,all]
   build: ./
   container_name: vampi-secure
   networks: [prod-net]
@@ -19,7 +18,7 @@ services:
 
  # Development environment
  vampi-dev:
-  profiles: [test,all]
+  profiles: [test]
   build: ./
   container_name: vampi-dev
   networks: [dev-net]
@@ -44,7 +43,6 @@ services:
           "--host=0.0.0.0", "--port=5000", "--reload", "--no-server-header"]
 
  tests:
-  profiles: [integration,all]
   build: ./tests/integration
   networks: [prod-net]
   depends_on:
