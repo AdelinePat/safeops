@@ -25,17 +25,17 @@ DAST (here OWASP ZAP) attacks the running app from outside, using the OpenAPI sp
 
 ## 1. TODO: current ZAP findings
 
-Source: [SECURITY_AUDIT.md](SECURITY_AUDIT.md), findings #32 to #34. All are Low severity, all still Open.
+Source: [SECURITY_AUDIT.md](SECURITY_AUDIT.md), findings #34 to #36. All are Low severity, all **Fixed** (security headers middleware and `Server` header removal, restored in PR #23 after a merge had dropped them). The remaining ZAP alerts are documented as false positives or accepted risks in section 3 of the audit.
 
-- [ ] **Step 0: confirm the list.** Download the `zap-report` artifact of the latest run on `main` (or run ZAP locally, see [SCANS.md](SCANS.md)) and check that the report has no other alert than #32 to #34. Add any missing one to the audit.
+- [ ] **Step 0: confirm the list.** Download the `zap-report` artifact of the latest run on `main` (or run ZAP locally, see [SCANS.md](SCANS.md)) and check that the report has no other alert than #34 to #36. Add any missing one to the audit.
 
 | # | Finding | ZAP rule (verify in `zap-report.json`, field `pluginId`) | What was found | What to do | Done |
 | --- | --- | --- | --- | --- | --- |
-| 32 | `X-Content-Type-Options: nosniff` missing | 10021 | Responses lack the header, so browsers may guess the content type. | Add `X-Content-Type-Options: nosniff` to every response. | [ ] |
-| 33 | `Server` header leaks versions | 10036 | Header shows server and Python versions (Werkzeug/2.2.3 Python/3.12.16 in the audit). | Stop sending the version. First check what the header says today: the app now runs under uvicorn, so the value may have changed. With uvicorn, disable it with `server_header=False` (or `--no-server-header`). | [ ] |
-| 34 | `Cross-Origin-Resource-Policy` missing | 90004 | No cross-origin isolation header. | Add `Cross-Origin-Resource-Policy: same-origin`. The same ZAP rule may also ask for `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`: add them if the report lists them. | [ ] |
+| 34 | `X-Content-Type-Options: nosniff` missing | 10021 | Responses lack the header, so browsers may guess the content type. | Add `X-Content-Type-Options: nosniff` to every response. | [x] |
+| 35 | `Server` header leaks versions | 10036 | Header shows server and Python versions (Werkzeug/2.2.3 Python/3.12.16 in the audit). | Stop sending the version. First check what the header says today: the app now runs under uvicorn, so the value may have changed. With uvicorn, disable it with `server_header=False` (or `--no-server-header`). | [x] |
+| 36 | `Cross-Origin-Resource-Policy` missing | 90004 | No cross-origin isolation header. | Add `Cross-Origin-Resource-Policy: same-origin`. The same ZAP rule may also ask for `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`: add them if the report lists them. | [x] |
 
-**How to fix #32 and #34 once, for every response:** one response hook (middleware) that sets the headers. Idea:
+**How #34 and #36 were fixed once, for every response:** one response hook (middleware) that sets the headers. Idea:
 
 ```python
 SECURITY_HEADERS = {
@@ -114,7 +114,7 @@ Open findings get a test too, marked as expected to fail. When the finding is fi
 
 Status: **todo** (should pass), **xfail** (finding still open, test written first).
 
-The tests are in [tests/integration](../tests/integration/README.md). Finding numbers below follow [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (the header findings are #34 to #36 there).
+The tests are in [tests/integration](../tests/README.md). Finding numbers below follow [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (the header findings are #34 to #36 there).
 
 | ID | Test | Finding | Status |
 | --- | --- | --- | --- |
@@ -130,9 +130,9 @@ The tests are in [tests/integration](../tests/integration/README.md). Finding nu
 | IT-10 | A username with quotes returns valid JSON | #16 | written (fixed, passes) |
 | IT-11 | `/users/v1/_debug` requires authentication | #5 | written (fixed, passes) |
 | IT-12 | `/createdb` answers 404 in production, like an unknown route | #6 | written (fixed, passes) |
-| IT-13 | Rate limit: many failed logins in a row end with a 429 | #13 | written, xfail until PR #23 |
-| IT-14 | Responses carry `X-Content-Type-Options: nosniff` (also on 401 and 404) | #34 | written, xfail until PR #23 |
-| IT-15 | Responses carry `Cross-Origin-Resource-Policy` and no `Server` header | #35, #36 | written, xfail until PR #23 |
+| IT-13 | Rate limit: many failed logins in a row end with a 429 | #13 | written, passing (fixed by PR #23); runs in its own CI step, limiter on |
+| IT-14 | Responses carry `X-Content-Type-Options: nosniff` (also on 401 and 404) | #34 | written, passing (fixed by PR #23) |
+| IT-15 | Responses carry `Cross-Origin-Resource-Policy` and no `Server` header | #35, #36 | written, passing (fixed by PR #23) |
 | IT-16 | A crafted email on `update_email` answers within a time limit (ReDoS) | #12 | written (fixed, passes) |
 | IT-17 | An expired token is refused | #29 | written (forged expired token, signed with the run's `SECRET_KEY`) |
 | IT-18 | A token stops working after logout | #17 | not written: no logout, #17 is an accepted risk |
@@ -145,19 +145,22 @@ Notes on the harder ones:
 
 ### Image checks (no HTTP needed)
 
-Cheap checks on the same image, run in the same job:
+Cheap checks on the same image. All written, in `tests/image/test_image.py`, and run by their own CI job (`image-tests`), see [docs/tests/README.md](../tests/README.md#image-tests):
 
 | ID | Check | Finding | How |
 | --- | --- | --- | --- |
 | IC-01 | Container runs as UID 10001, not root | #18 | `docker run --rm --entrypoint id vampi:ci -u` |
-| IC-02 | No `.git` or database file in the image | #19 | `docker run --rm --entrypoint ls vampi:ci -a /vampi` |
+| IC-02 | No `.git`, `.env`, tests, docs, database file or scan report in the image | #19 | `docker run --rm --entrypoint find vampi:ci /vampi -type f` |
 | IC-03 | The image defines a `HEALTHCHECK` | #33 | `docker inspect` on `.Config.Healthcheck` |
+| IC-04 | pip is not in the image | #26 | `docker run --rm --entrypoint python vampi:ci -m pip --version` must fail |
 
 ### Findings that integration tests cannot cover
 
-These stay with the scanners and the code review: #1 and #2 (Semgrep), #10 and #14 (password storage and comparison, not visible from outside), #20 (Trivy), #21 (Compose networks), #23 (action pinning), #24 (bare `except`, Semgrep), #25 and #26 (Hadolint, Trivy), #28 (storage design), #30 (false positive).
+These stay with the scanners and the code review: #1 and #2 (Semgrep), #10 and #14 (password storage and comparison, not visible from outside), #20 (Trivy), #21 (Compose networks), #23 (action pinning), #24 (bare `except`, Semgrep), #25 (Hadolint, Trivy), #28 (storage design), #30 (false positive).
 
 ### How to set up
+
+> **Status: done, with two differences from the plan below.** pytest runs in its own container (the `tests` service of `docker-compose.yaml`), not on the runner, and the image checks are in `tests/image`, run with `unittest` by a separate job. The current instructions are in [docs/tests/README.md](../tests/README.md).
 
 **Where things live:**
 
@@ -169,7 +172,8 @@ tests/
     test_users.py        # IT-02, IT-04, IT-05, IT-07, IT-08, IT-10, IT-16
     test_books.py        # IT-06
     test_exposure.py     # IT-09, IT-11, IT-12, IT-14, IT-15, IT-13
-    test_image.py        # IC-01 to IC-03
+  image/
+    test_image.py        # IC-01 to IC-04
 requirements-dev.txt     # pytest + HTTP client, pinned, NOT used by the image
 ```
 
@@ -252,13 +256,15 @@ The startup steps are the same as in `_dast.yml`. Accept the duplication for now
 
 ### Integration test tasks
 
-- [ ] Add `tests/` to `.dockerignore`, create `requirements-dev.txt` (pinned).
-- [ ] Write `conftest.py` and the first three tests (IT-02, IT-06, IT-07).
-- [ ] Add `_integration.yml` and the `integration` job in `ci.yaml` (`needs: build`).
-- [ ] Add the check (for example `integration / tests`) to the required checks in the `main` ruleset, after one run.
-- [ ] Write the rest of the "todo" tests, then the "xfail" ones.
-- [ ] Add image checks IC-01 to IC-03.
-- [ ] Update [PIPELINE.md](PIPELINE.md) (job graph, "what runs when", required checks, a decision D6) and [SECURITY.md](../SECURITY.md) (new mechanism).
+- [x] Add `tests/` to `.dockerignore`, create `requirements-dev.txt` (pinned).
+- [x] Write `conftest.py` and the first three tests (IT-02, IT-06, IT-07).
+- [x] Add `_integration-tests.yml` and the `integration` job in `ci.yml` (`needs: build`).
+- [ ] Add the checks `integration / integration` and `image-tests / image-tests` to the required checks in the `main` ruleset, after one run.
+- [x] Write the rest of the "todo" tests, then the "xfail" ones.
+- [x] Add image checks IC-01 to IC-04 (`tests/image`, `_image-tests.yml`, `image-tests` job in `ci.yml`).
+- [x] Run IT-13 in CI (second step of the `integration` job, limiter on).
+- [x] Update [SECURITY.md](../../SECURITY.md) (mechanisms 11 and 12).
+- [ ] Update [PIPELINE.md](PIPELINE.md) (job graph, "what runs when", required checks, a decision for the tests).
 - [ ] In [SECURITY_AUDIT.md](SECURITY_AUDIT.md), add a "Verified by" note on findings that now have a test.
 
 ## 4. Suggested order

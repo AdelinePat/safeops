@@ -63,6 +63,14 @@ jobs:
             - name: Run integration tests
               run: docker compose up --exit-code-from tests tests
 
+            # IT-13 needs the limiter on and a fresh container (its counters are in memory)
+            - name: Run rate-limit test
+              env:
+                RATE_LIMIT_ENABLED: "true"
+              run: |
+                docker compose up -d --no-build --force-recreate --wait vampi-secure
+                docker compose run --rm tests -m ratelimit
+
             - name: App logs
               if: failure()
               run: docker compose logs vampi-secure

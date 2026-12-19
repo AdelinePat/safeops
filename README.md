@@ -5,7 +5,7 @@ DevSecOps pipeline project around [VAmPI](https://github.com/erev0s/VAmPI)
 
 > **Status:** Remediation phase. The application code is versioned in this  
 > repository and the main findings are fixed. The full list of findings and  
-> fixes is in [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md).
+> fixes is in [`docs/security/SECURITY_AUDIT.md`](docs/security/SECURITY_AUDIT.md).
 
 ## 1. Overview
 
@@ -40,7 +40,8 @@ books (title + private secret). Only the owner can read a book's secret.
 | `models/`              | SQLAlchemy models: `user_model.py` (User, password hashing, JWT encode/decode, `bearer_info` for Connexion, accounts created from the environment), `books_model.py` (Book, one user has many books) |
 | `database/database.db` | SQLite store for users and books, kept in a Docker volume                                                                                                                                            |
 | `Dockerfile`           | Single-stage build on `python:3.12.16-alpine`, pip removed after install, runs as a non-root user (UID 10001)                                                                                        |
-| `docker-compose.yaml`  | `vampi-secure` (:5001, production) and `vampi-dev` (:5003, development)                                                                                                                              |
+| `docker-compose.yaml`  | `vampi-secure` (:5001, production), `vampi-dev` (:5003, development) and `tests` (integration test runner, `integration` profile)                                                                    |
+| `tests/`               | `integration/`: black-box security regression tests over HTTP; `image/`: checks on the built image. Never copied into the image, see [docs/tests/README.md](docs/tests/README.md)                    |
 
 ## 4. Endpoints
 
@@ -54,13 +55,15 @@ books (title + private secret). Only the owner can read a book's secret.
 | POST       | `/users/v1/login`               | Login to VAmPI                                                         | Public        |
 | GET        | `/users/v1/{username}`          | Displays your own user (any user for admins, 404 otherwise)            | Token / Admin |
 | DELETE     | `/users/v1/{username}`          | Deletes user by username                                               | Admin         |
-| PUT        | `/users/v1/{username}/email`    | Update a single users email                                            | Token         |
-| PUT        | `/users/v1/{username}/password` | Update users password                                                  | Token         |
+| PUT        | `/users/v1/{username}/email`    | Updates your own email (404 for any other account, admins included)    | Token         |
+| PUT        | `/users/v1/{username}/password` | Updates your own password (404 for any other account, admins included) | Token         |
 | GET        | `/books/v1`                     | Retrieves your books (all books for admins)                            | Token         |
 | POST       | `/books/v1`                     | Add new book                                                           | Token         |
 | GET        | `/books/v1/{book}`              | Retrieves one of your books along with secret                          | Token         |
 
 "Token" means a valid JWT in the `Authorization: Bearer` header; a missing, invalid or expired token gets a 401, and a non-admin on an admin route gets a 403.
+
+Every error answers the same JSON shape, `{"status": "fail", "message": "..."}`, whatever its origin (validation, authentication, unknown route, server error). Validation errors name the invalid field but never echo the submitted value, so a password never comes back in a response.
 
 `POST /users/v1/register`, `POST /users/v1/login` and `PUT /users/v1/{username}/password` are rate limited to 5 requests per minute per client IP: the 6th request gets a 429 (`RATE_LIMIT_ENABLED`, see below).
 
@@ -100,9 +103,11 @@ passes the secrets from `.env`.
 
 ## 7. Scope
 
-Done: pre-commit safeguards (Gitleaks, Semgrep), remediation of the  
-main findings, hardened containerization. Next: CI/CD pipelines and the open  
-findings listed in [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md).
+Done: pre-commit safeguards (Gitleaks, Semgrep), remediation of every finding  
+(none is left open), hardened containerization, and a CI/CD pipeline with static  
+scans, image scan, image tests, DAST (ZAP) and integration tests. The accepted risks and the  
+scanner false positives are listed in section 3 of  
+[`docs/security/SECURITY_AUDIT.md`](docs/security/SECURITY_AUDIT.md).
 
 ## 8. Quick Start
 
@@ -158,7 +163,7 @@ Compose refuses to start if `SECRET_KEY` or `ADMIN_PASSWORD` is missing, and the
 | `ENVIRONMENT`        | `production`    | Set by Compose to `development` for `vampi-dev`: enables `/createdb`, the demo accounts and the Swagger UI. Any other value is treated as production.                                                                            |
 | `SERVER_IP`          | `0.0.0.0`       | In the image: address uvicorn listens on inside the container. In `.env`: host address Compose publishes the ports on (`127.0.0.1` by default), and listen address when running `app.py` outside Docker.                         |
 | `tokentimetolive`    | `60`            | JWT lifetime in seconds. The development service sets it to `300`.                                                                                                                                                               |
-| `RATE_LIMIT_ENABLED` | on (unset)      | Rate limiting of `register`, `login` and `update_password` (5 requests per minute per IP). Only an explicit `false` or `0` turns it off, which `docker-compose.dast.yaml` does for the ZAP scan; leave it unset everywhere else. |
+| `RATE_LIMIT_ENABLED` | `true`          | Rate limiting of `register`, `login` and `update_password` (5 requests per minute per IP). Compose reads it from `.env` (`true` by default). Only an explicit `false` or `0` turns it off, a missing or misspelled value keeps it on. `docker-compose.dast.yaml` turns it off for the ZAP scan; set it to `false` in `.env` only to run tests locally, never for a real deployment. |
 
 ### Run both services
 
@@ -206,12 +211,27 @@ Swagger UI: <http://127.0.0.1:5003/ui/>. It is only served in development (`ENVI
 
 Stop the containers with `docker compose down`. Add `-v` to also delete the database volumes.
 
-### Run the integration tests
+### Database
+
+- **Creation:** at every start, `app.py` creates the missing tables and the accounts defined in `.env` (the admin account, and in development the demo accounts). It never drops data, and an existing account is never overwritten.
+- **Storage:** SQLite, in the `sqlite-db-prod` (production) and `sqlite-db-dev` (development) Docker volumes, so the data survives restarts and rebuilds. Database files are excluded from Git and from the image.
+- **Reset:** in development, `curl http://127.0.0.1:5003/createdb` drops every table and recreates them with the accounts from `.env`. The route answers 404 in production; there, stop the stack with `docker compose down -v` (this deletes the volumes and all their data) and start it again.
+- **Changing the admin password:** editing `ADMIN_PASSWORD` in `.env` does not change an admin account that already exists. Change it through `PUT /users/v1/admin/password` (old password required), or reset the database as above.
+- **Schema changes:** `db.create_all()` does not alter an existing table. After a change of schema (for example the per-user book titles of #38), recreate the volumes with `docker compose down -v`.
+
+### Run the tests
+
+Integration tests (black-box, over HTTP, against `vampi-secure`). Set `RATE_LIMIT_ENABLED=false` in `.env` first:
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-tests/integration/run.sh
+docker compose up --build tests
 ```
 
-The script builds the image, starts a throwaway container on `127.0.0.1:5011` with random secrets, runs the security regression tests and removes everything. Details in [tests/integration/README.md](tests/integration/README.md).
+Image tests (user, files, healthcheck and pip of the built image), with nothing to install:
+
+```bash
+docker build -t vampi:ci .
+python3 -m unittest discover -s tests/image -v
+```
+
+Both run in CI on every pull request. Details, and the rate-limit test that runs apart, in [docs/tests/README.md](docs/tests/README.md).

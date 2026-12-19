@@ -37,6 +37,12 @@ jobs:
             security-events: write
         uses: ./.github/workflows/_scan-image.yml
 
+    image-tests:
+        needs: build
+        permissions:
+            contents: read
+        uses: ./.github/workflows/_image-tests.yml
+
     dast:
         needs: build
         permissions:
