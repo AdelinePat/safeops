@@ -40,7 +40,7 @@ jobs:
                       --config p/secrets \
                       --config p/owasp-top-ten \
                       --config ./.semgrep \
-                      --error
+                      --error \
                       --sarif-output=scan-output/semgrep.sarif \
                       --json-output=scan-output/semgrep.json \
                       --text-output=scan-output/semgrep.txt \
