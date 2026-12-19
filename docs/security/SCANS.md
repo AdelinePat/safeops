@@ -4,11 +4,11 @@ Each tool runs in Docker, so nothing needs to be installed except
 Docker. Run them from the repository root.
 
 Run the relevant scan before and after each fix, so a PR can show its effect.
-Trivy reports are saved in `reports/` (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
+Trivy reports are saved in `reports/` (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
 Every other output goes to `scan-output/`, which is git-ignored and must not be committed.
 
 > This file is a working tool for the securing phase, not final documentation.
-> The mechanisms and thresholds are described in [SECURITY.md](../SECURITY.md).
+> The mechanisms and thresholds are described in [SECURITY.md](../../SECURITY.md).
 > The same tools run in CI on every PR: see [PIPELINE.md](PIPELINE.md). CI is stricter
 > (it fails on findings); the commands here are for local runs while fixing.
 

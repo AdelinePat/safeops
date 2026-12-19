@@ -2,7 +2,7 @@
 
 Known vulnerabilities of the application are listed in [README.md](README.md), section 6.
 
-How and when the CI pipeline runs the checks below is described in [docs/PIPELINE.md](./docs/PIPELINE.md).
+How and when the CI pipeline runs the checks below is described in [docs/security/PIPELINE.md](docs/security/PIPELINE.md).
 
 ## Overview
 
@@ -26,7 +26,7 @@ Setup: see [CONTRIBUTING.md](CONTRIBUTING.md), section 5. Run every hook on the 
 pre-commit run --all-files
 ```
 
-**Common limitation:** pre-commit hooks run locally. They do nothing if they are not installed, and `--no-verify` skips them. The CI checks (4 and 7 to 10) run on every pull request to `main` and cannot be skipped by the author, see [docs/PIPELINE.md](./docs/PIPELINE.md).
+**Common limitation:** pre-commit hooks run locally. They do nothing if they are not installed, and `--no-verify` skips them. The CI checks (4 and 7 to 10) run on every pull request to `main` and cannot be skipped by the author, see [docs/security/PIPELINE.md](docs/security/PIPELINE.md).
 
 ## 1. File exclusion
 
@@ -73,7 +73,7 @@ pre-commit run --all-files
 ## 8. Vulnerability scan
 
 - **Purpose:** identify vulnerable dependencies, misconfigurations and exposed secrets.
-- **Method and tool:** software composition analysis (SCA), misconfiguration and secret scanning with Trivy. In CI it scans the repository files (fails on fixable HIGH and CRITICAL findings) and the built Docker image (fails on fixable CRITICAL findings). Locally, reports are saved in `reports/`, see [docs/SCANS.md](./docs/SCANS.md).
+- **Method and tool:** software composition analysis (SCA), misconfiguration and secret scanning with Trivy. In CI it scans the repository files (fails on fixable HIGH and CRITICAL findings) and the built Docker image (fails on fixable CRITICAL findings). Locally, reports are saved in `reports/`, see [docs/security/SCANS.md](docs/security/SCANS.md).
 - **Limitations:** detects known CVEs only, ignores vulnerabilities that have no fix yet, does not find flaws in the application logic, only valid at the date of the scan.
 
 ## 9. Dockerfile lint
@@ -86,12 +86,12 @@ pre-commit run --all-files
 
 - **Purpose:** find weaknesses that only show on the running application (missing security headers, information leaks, authentication problems).
 - **Method and tool:** dynamic application security testing (DAST) with the OWASP ZAP API scan in CI. The scanned image is the one built and checked earlier in the same run. It is started with Docker Compose, then ZAP tests the routes of the OpenAPI spec while logged in with a token.
-- **Limitations:** warnings do not fail the job, so the check only proves that the scan ran, not that no finding exists. Reports must be read by hand (workflow artifact and run summary). Only covers the routes described in the spec. Open findings are tracked in [SECURITY_AUDIT](./docs/SECURITY_AUDIT.md).
+- **Limitations:** warnings do not fail the job, so the check only proves that the scan ran, not that no finding exists. Reports must be read by hand (workflow artifact and run summary). Only covers the routes described in the spec. Open findings are tracked in [SECURITY_AUDIT](docs/security/SECURITY_AUDIT.md).
 
-See [SECURITY_AUDIT](./docs/SECURITY_AUDIT.md#first-commit-of-the-application-code) for more details on the mitigations
+See [SECURITY_AUDIT](docs/security/SECURITY_AUDIT.md#2-remediations) for more details on the mitigations
 
 ## 11. Integration tests
 
 - **Purpose:** prove that the fixed findings stay fixed (broken authorization, mass assignment, token checks, password policy, hidden debug routes, image hardening), which no scanner checks again.
-- **Method and tool:** black-box pytest suite in [tests/integration](./tests/integration/README.md), run against a throwaway container of the built image. One test per finding; a test for an open finding is marked `xfail` with strict mode, so the run turns red the day the fix lands and the mark must be removed.
+- **Method and tool:** black-box pytest suite in [tests/integration](docs/tests/README.md), run against a throwaway container of the built image. One test per finding; a test for an open finding is marked `xfail` with strict mode, so the run turns red the day the fix lands and the mark must be removed.
 - **Limitations:** not in CI yet, so it only runs when someone runs it. Covers the logic visible from outside: password storage, code patterns and dependencies stay with Semgrep, Trivy and review.
