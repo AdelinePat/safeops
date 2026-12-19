@@ -1,0 +1,77 @@
+# .github/scan-report/action.yml
+name: Scan report
+description: >
+  Timestamp the report files a scan wrote in scan-output/, upload them as an
+  artifact, and optionally upload the SARIF to the Security tab.
+
+inputs:
+  tool:
+    description: >
+      Base name of the files in scan-output/ (scan-output/<tool>.<ext>).
+      Also used for the artifact name (<tool>-report) and the SARIF category.
+    required: true
+  formats:
+    description: Space-separated extensions to rename, e.g. "sarif json txt"
+    required: true
+  upload-sarif:
+    description: Upload <tool>.sarif to the Security tab ("true" or "false")
+    required: false
+    default: "true"
+  retention-days:
+    description: Artifact retention in days (0 = repository default)
+    required: false
+    default: "0"
+
+outputs:
+  json:
+    description: Path of the timestamped JSON report (empty if no json format)
+    value: ${{ steps.rename.outputs.json }}
+  timestamp:
+    description: Timestamp used in the filenames (YYYY-MM-DD_HH_MM, UTC)
+    value: ${{ steps.rename.outputs.timestamp }}
+
+runs:
+  using: composite
+  steps:
+
+    - name: Set report timestamp
+      shell: bash
+      if: always()
+      run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+
+    - name: Timestamp the report files
+      id: rename
+      if: always()
+      shell: bash
+      env:
+        TOOL: ${{ inputs.tool }}
+        FORMATS: ${{ inputs.formats }}
+      run: |
+        for ext in $FORMATS; do
+          src="scan-output/${TOOL}.${ext}"
+          dst="scan-output/${TOOL}-${CURRENT_TIMESTAMP}.${ext}"
+          if [ -f "$src" ]; then
+            mv "$src" "$dst"
+          else
+            echo "::warning::${src} not found (did the scan crash?)"
+          fi
+        done
+        echo "timestamp=${CURRENT_TIMESTAMP}" >> "$GITHUB_OUTPUT"
+        echo "json=scan-output/${TOOL}-${CURRENT_TIMESTAMP}.json" >> "$GITHUB_OUTPUT"
+        # still available to later inline steps of the calling job
+
+    - name: Upload report artifacts
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.tool }}-report
+        path: scan-output/${{ inputs.tool }}-${{ steps.rename.outputs.timestamp }}.*
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: warn
+
+    - name: Upload SARIF
+      if: always() && inputs.upload-sarif == 'true'
+      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      with:
+        sarif_file: scan-output/${{ inputs.tool }}-${{ steps.rename.outputs.timestamp }}.sarif
+        category: ${{ inputs.tool }}

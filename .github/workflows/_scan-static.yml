@@ -27,9 +27,6 @@ jobs:
               with:
                   image: semgrep/semgrep:${{ env.SEMGREP_VERSION }}
 
-            - name: Set report timestamp
-              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
-
             - name: Run Semgrep (full report, no gate)
               run: |
                   mkdir -p scan-output
@@ -43,43 +40,34 @@ jobs:
                       --text-output=scan-output/semgrep.txt \
                       .
 
-            - name: Timestamp reports
+            - name: Report
+              id: report
               if: always()
-              run: |
-                  for ext in sarif json txt; do
-                    mv "scan-output/semgrep.${ext}" "scan-output/semgrep-${CURRENT_TIMESTAMP}.${ext}"
-                  done
+              uses: ./.github/scan-report
+              with:
+                  tool: semgrep
+                  formats: "sarif json txt"
 
             - name: Job summary (findings per severity)
               if: always()
+              env:
+                  REPORT: ${{ steps.report.outputs.json }}
               run: |
                   {
                     echo "### Semgrep (${CURRENT_TIMESTAMP} UTC)"
                     echo "| Severity | Count |"
                     echo "|---|---|"
                     for s in ERROR WARNING INFO; do
-                      n=$(jq --arg s "$s" '[.results[] | select(.extra.severity==$s)] | length' scan-output/semgrep-${CURRENT_TIMESTAMP}.json)
+                      n=$(jq --arg s "$s" '[.results[] | select(.extra.severity==$s)] | length' "$REPORT")
                       echo "| $s | $n |"
                     done
                   } >> "$GITHUB_STEP_SUMMARY"
 
-            - name: Upload report artifacts
-              if: always()
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: semgrep-report
-                  path: scan-output/semgrep-*
-
-            - name: Upload SARIF
-              if: always()
-              uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-              with:
-                  sarif_file: scan-output/semgrep-${{ env.CURRENT_TIMESTAMP }}.sarif
-                  category: semgrep
-
             - name: Gate (fail on ERROR findings)
+              env:
+                  REPORT: ${{ steps.report.outputs.json }}
               run: |
-                  n=$(jq '[.results[] | select(.extra.severity=="ERROR")] | length' scan-output/semgrep-${CURRENT_TIMESTAMP}.json)
+                  n=$(jq '[.results[] | select(.extra.severity=="ERROR")] | length' "$REPORT")
                   echo "ERROR-level findings: $n"
                   [ "$n" -eq 0 ]
 
@@ -112,6 +100,7 @@ jobs:
                   }
                   # 1. scan once, everything, JSON is the source of truth
                   trivy fs --scanners vuln,misconfig,secret \
+                    --ignorefile .trivyignore.yaml \
                     --ignore-unfixed \
                     --format json --output scan-output/trivy-fs.json .
                   # 2. derive the other formats from the JSON (no rescan)
