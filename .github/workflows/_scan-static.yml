@@ -27,10 +27,12 @@ jobs:
               with:
                   image: semgrep/semgrep:${{ env.SEMGREP_VERSION }}
 
+            - name: Set report timestamp
+              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+
             - name: Run Semgrep (full report, no gate)
               run: |
                   mkdir -p scan-output
-                  echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
                   docker run --rm -v "$PWD:/src" -w /src \
                     semgrep/semgrep:${SEMGREP_VERSION} \
                     semgrep scan \
@@ -98,10 +100,12 @@ jobs:
               with:
                   image: aquasec/trivy:${{ env.TRIVY_VERSION }}
 
+            - name: Set report timestamp
+              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+
             - name: Run Trivy (full report, no gate)
               run: |
                   mkdir -p scan-output
-                  echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
                   trivy() {
                     docker run --rm -v "$PWD:/src" -w /src \
                       aquasec/trivy:${TRIVY_VERSION} "$@"
@@ -172,10 +176,12 @@ jobs:
                   fetch-depth: 0 # full history, otherwise the scan is useless
                   persist-credentials: false
 
+            - name: Set report timestamp
+              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+
             - name: Run Gitleaks (full report, no gate)
               run: |
                   mkdir -p scan-output
-                  echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
                   gitleaks() {
                     docker run --rm --user "$(id -u):$(id -g)" \
                       -v "$PWD:/repo" \
@@ -245,10 +251,12 @@ jobs:
               with:
                   image: hadolint/hadolint:v${{ env.HADOLINT_VERSION }}
 
+            - name: Set report timestamp
+              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+
             - name: Run Hadolint (full report, no gate) # image tag has a v prefix
               run: |
                   mkdir -p scan-output
-                  echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
                   hadolint() {
                     docker run --rm -v "$PWD:/src" -w /src \
                       hadolint/hadolint:v${HADOLINT_VERSION} \
