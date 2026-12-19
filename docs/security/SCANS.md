@@ -110,9 +110,14 @@ mkdir -p scan-output
 docker run --rm -v "$PWD:/src" -w /src \
   semgrep/semgrep:${SEMGREP_VERSION} \
   semgrep scan \
-    --config auto \
+    --config p/python \
+    --config p/flask \
+    --config p/dockerfile \
+    --config p/github-actions \
+    --config p/secrets \
+    --config p/owasp-top-ten \
     --config ./.semgrep \
-    --severity ERROR \
+    --error
     --sarif \
     -o scan-output/semgrep.sarif \
     .
