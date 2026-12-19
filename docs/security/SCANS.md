@@ -31,6 +31,7 @@ docker run --rm \
   aquasec/trivy:${TRIVY_VERSION} \
   fs \
     --scanners vuln,misconfig,secret \
+    --ignorefile .trivyignore.yaml \
     --format table \
     --output "reports/trivy-${DATE}.txt" \
     .
@@ -188,6 +189,14 @@ The app is left running so you can read its logs
 Stop it with the same command and `down -v`.
 
 DAST reports findings but does not fail the CI job yet. Locally, nothing fails either.
+
+## Actionlint
+
+Local only
+```bash
+ACTIONLINT_VERSION=1.7.12
+docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:${ACTIONLINT_VERSION}
+```
 
 ## Tool versions
 
