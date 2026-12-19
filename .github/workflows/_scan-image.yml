@@ -32,9 +32,6 @@ jobs:
             - name: Load image
               run: docker load < vampi-ci.tar.gz
 
-            - name: Set report timestamp
-              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
-
             - name: Run Trivy (full report, no gate)
               run: |
                   mkdir -p scan-output
@@ -42,7 +39,7 @@ jobs:
                   docker run --rm \
                     -v /var/run/docker.sock:/var/run/docker.sock \
                     -v "$PWD:/work" -w /work \
-                    aquasec/trivy:${TRIVY_VERSION} \
+                    "aquasec/trivy:${TRIVY_VERSION}" \
                     image \
                       --scanners vuln,secret \
                       --ignore-unfixed \
@@ -58,47 +55,36 @@ jobs:
                         --output "scan-output/trivy-image.${ext}" \
                         scan-output/trivy-image.json
                   done
-
-            - name: Timestamp reports
+            - name: Report
+              id: report
               if: always()
-              run: |
-                  for ext in json sarif txt; do
-                    mv "scan-output/trivy-image.${ext}" "scan-output/trivy-image-${CURRENT_TIMESTAMP}.${ext}"
-                  done
+              uses: ./.github/scan-report
+              with:
+                  tool: trivy-image
+                  formats: "sarif json txt"
 
             - name: Job summary (findings per severity)
               if: always()
+              env:
+                  REPORT: ${{ steps.report.outputs.json }}
               run: |
-                  f="scan-output/trivy-image-${CURRENT_TIMESTAMP}.json"
                   {
                     echo "### Trivy image vampi:ci (${CURRENT_TIMESTAMP} UTC)"
                     echo "| Severity | Vulnerabilities | Secrets |"
                     echo "|---|---|---|"
                     for s in CRITICAL HIGH MEDIUM LOW UNKNOWN; do
-                      v=$(jq --arg s "$s" '[.Results[]?.Vulnerabilities[]? | select(.Severity==$s)] | length' "$f")
-                      x=$(jq --arg s "$s" '[.Results[]?.Secrets[]?         | select(.Severity==$s)] | length' "$f")
+                      v=$(jq --arg s "$s" '[.Results[]?.Vulnerabilities[]? | select(.Severity==$s)] | length' "$REPORT")
+                      x=$(jq --arg s "$s" '[.Results[]?.Secrets[]?         | select(.Severity==$s)] | length' "$REPORT")
                       echo "| $s | $v | $x |"
                     done
                   } >> "$GITHUB_STEP_SUMMARY"
 
-            - name: Upload report artifact
-              if: always()
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: trivy-image-report
-                  path: scan-output/trivy-image-*
-
-            - name: Upload SARIF
-              if: always()
-              uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-              with:
-                  sarif_file: scan-output/trivy-image-${{ env.CURRENT_TIMESTAMP }}.sarif
-                  category: trivy-image
-
+            
             - name: Gate (fail on CRITICAL)
+              env:
+                  REPORT: ${{ steps.report.outputs.json }}
               run: |
-                  f="scan-output/trivy-image-${CURRENT_TIMESTAMP}.json"
                   n=$(jq '[.Results[]? | (.Vulnerabilities[]?, .Secrets[]?)
-                           | select(.Severity=="CRITICAL")] | length' "$f")
+                           | select(.Severity=="CRITICAL")] | length' "$REPORT")
                   echo "CRITICAL findings: $n"
                   [ "$n" -eq 0 ]

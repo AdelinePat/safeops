@@ -34,7 +34,7 @@ jq -n '{book_title:"bookTitle77",secret:"zap-secret"}' \
 
 # Step 5: prepare the plan (the spec is no longer copied)
 mkdir -p scan-output
-rm -f scan-output/zap-report.*
+rm -f scan-output/zap.*
 sed "s|__TOKEN__|$TOKEN|" zap/plan.tmpl.yaml > scan-output/plan.yaml
 chmod a+w scan-output scan-output/*
 
@@ -47,7 +47,7 @@ docker run --rm --network container:vampi-secure \
 
 # AFTER the scan: read the results
 # which alerts ZAP found
-grep -oE '"alert": "[^"]+"' scan-output/zap-report.json | sort | uniq -c
+grep -oE '"alert": "[^"]+"' scan-output/zap.json | sort | uniq -c
 
 # did the scan actually reach the API?
 $COMPOSE logs vampi-secure | grep -oE '" [0-9]{3}' | sort | uniq -c
@@ -56,4 +56,4 @@ $COMPOSE logs vampi-secure | grep -oE '" [0-9]{3}' | sort | uniq -c
 rm -f $PWD/scan-output/plan.yaml
 
 # open the report
-xdg-open $PWD/scan-output/zap-report.html
+xdg-open $PWD/scan-output/zap.html

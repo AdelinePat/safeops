@@ -1,0 +1,9 @@
+misconfigurations:
+  - id: DS-0026
+    paths:
+      - "tests/integration/Dockerfile"
+    statement: >
+      Test runner image: runs the integration tests and exits, it is never a
+      long-running service, so a health check has no meaning. The production
+      Dockerfile defines a HEALTHCHECK.
+    expired_at: 2027-06-30
