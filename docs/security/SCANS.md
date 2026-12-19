@@ -43,6 +43,25 @@ Output: `scan-output/trivy-image.txt`, not committed.
 
 Same flags as CI: only fixable CRITICAL findings, and a non-zero exit code if any is found.
 
+## Unfixed vulnerabilities (`--ignore-unfixed`)
+
+Both Trivy scans in CI (filesystem and image) use `--ignore-unfixed`. Trivy then
+leaves out every vulnerability whose package has **no patched version available yet**.
+This filter applies to the scan itself, so those findings are missing from the
+report, the job summary counts and the Security tab, and not only from the gate.
+
+**Why we do it:** a failing gate should mean "there is something to fix".
+With an unfixed CVE there is nothing to do except wait for upstream, so
+gating on it would block every PR without giving anyone a way to unblock it.
+
+**The risk we accept:** the reports do not show the full exposure of the
+application. A package with a known, unpatched CVE looks clean in our artifacts.
+This is a documented limit, not a claim that these vulnerabilities do not exist.
+
+**How we keep it visible:** run the scan without the flag to list the
+unfixed findings, and review them when bumping the base image or dependencies:
+
+
 ```bash
 TRIVY_VERSION=0.77.0
 
@@ -67,6 +86,14 @@ docker run --rm \
     --output scan-output/trivy-image.txt \
     vampi:ci
 ```
+
+To list only the unfixed ones, check the `Fixed Version` column: it is empty
+for them. For the image scan, use the same command with `image vampi:ci`
+and the Docker socket mounted, as in the section above.
+
+If an unfixed CVE affects a component the application really uses,
+write it down as security debt: the CVE id, the risk for this application,
+and why it cannot be fixed yet (no upstream patch).
 
 To see more than CI blocks on, use `--severity HIGH,CRITICAL`, or remove `--ignore-unfixed` to also list vulnerabilities that have no fix yet.
 
