@@ -97,9 +97,6 @@ jobs:
                   sed "s|__TOKEN__|$TOKEN|" zap/plan.tmpl.yaml > scan-output/plan.yaml
                   chmod a+w scan-output scan-output/*
 
-            - name: Set report timestamp
-              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
-
             - name: Run ZAP
               run: |
                   docker run --rm --network container:vampi-secure \
@@ -120,38 +117,32 @@ jobs:
               if: always()
               run: rm -f scan-output/plan.yaml
 
-            - name: Timestamp reports
+            - name: Report
+              id: report
               if: always()
-              run: |
-                  for ext in html json md; do
-                    [ -f "scan-output/zap-report.${ext}" ] && \
-                      mv "scan-output/zap-report.${ext}" "scan-output/zap-report-${CURRENT_TIMESTAMP}.${ext}"
-                  done
-                  ls -l scan-output
+              uses: ./.github/scan-report
+              with:
+                  tool: zap
+                  formats: "html json md"
+                  upload-sarif: "false"
+                  retention-days: "14"
 
             - name: Job summary (alerts per risk level)
               if: always()
+              env:
+                  REPORT: ${{ steps.report.outputs.json }}
               run: |
-                  f="scan-output/zap-report-${CURRENT_TIMESTAMP}.json"
                   {
                     echo "### ZAP (${CURRENT_TIMESTAMP} UTC)"
                     echo "| Risk | Alert types | Instances |"
                     echo "|---|---|---|"
                     for r in "3:High" "2:Medium" "1:Low" "0:Informational"; do
                       code="${r%%:*}"; name="${r#*:}"
-                      a=$(jq --arg c "$code" '[.site[].alerts[] | select(.riskcode==$c)] | length' "$f")
-                      i=$(jq --arg c "$code" '[.site[].alerts[] | select(.riskcode==$c) | (.count|tonumber)] | add // 0' "$f")
+                      a=$(jq --arg c "$code" '[.site[].alerts[] | select(.riskcode==$c)] | length' "$REPORT")
+                      i=$(jq --arg c "$code" '[.site[].alerts[] | select(.riskcode==$c) | (.count|tonumber)] | add // 0' "$REPORT")
                       echo "| $name | $a | $i |"
                     done
                   } >> "$GITHUB_STEP_SUMMARY"
-
-            - name: Upload ZAP reports
-              if: always()
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: zap-report
-                  path: scan-output/zap-report-*
-                  retention-days: 14
 
             - name: App logs and cleanup
               if: always()

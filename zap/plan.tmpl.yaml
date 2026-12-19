@@ -23,11 +23,11 @@ jobs:
     parameters:
       context: vampi
   - type: report
-    parameters: { template: traditional-json, reportDir: /zap/wrk, reportFile: zap-report }
+    parameters: { template: traditional-json, reportDir: /zap/wrk, reportFile: zap }
   - type: report
-    parameters: { template: traditional-html, reportDir: /zap/wrk, reportFile: zap-report }
+    parameters: { template: traditional-html, reportDir: /zap/wrk, reportFile: zap }
   - type: report
-    parameters: { template: traditional-md, reportDir: /zap/wrk, reportFile: zap-report }
+    parameters: { template: traditional-md, reportDir: /zap/wrk, reportFile: zap }
 
   # Fail the scan if at least one HIGH (or higher) alert is found
   - type: exitStatus
