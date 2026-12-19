@@ -18,33 +18,68 @@ jobs:
             security-events: write
         steps:
             - name: Checkout repository
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+
             - name: Get image from cache or pull and cache
-            - uses: ./.github/cached-image
+              uses: ./.github/cached-image
               with:
                   image: semgrep/semgrep:${{ env.SEMGREP_VERSION }}
 
-            - name: Run Semgrep
+            - name: Run Semgrep (full report, no gate)
               run: |
                   mkdir -p scan-output
+                  echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
                   docker run --rm -v "$PWD:/src" -w /src \
                     semgrep/semgrep:${SEMGREP_VERSION} \
                     semgrep scan \
                       --config auto \
                       --config ./.semgrep \
-                      --severity ERROR \
-                      --error \
-                      --sarif -o scan-output/semgrep.sarif \
+                      --sarif-output=scan-output/semgrep.sarif \
+                      --json-output=scan-output/semgrep.json \
+                      --text-output=scan-output/semgrep.txt \
                       .
 
+            - name: Timestamp reports
+              if: always()
+              run: |
+                  for ext in sarif json txt; do
+                    mv "scan-output/semgrep.${ext}" "scan-output/semgrep-${CURRENT_TIMESTAMP}.${ext}"
+                  done
+
+            - name: Job summary (findings per severity)
+              if: always()
+              run: |
+                  {
+                    echo "### Semgrep (${CURRENT_TIMESTAMP} UTC)"
+                    echo "| Severity | Count |"
+                    echo "|---|---|"
+                    for s in ERROR WARNING INFO; do
+                      n=$(jq --arg s "$s" '[.results[] | select(.extra.severity==$s)] | length' scan-output/semgrep-${CURRENT_TIMESTAMP}.json)
+                      echo "| $s | $n |"
+                    done
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload report artifact
+              if: always()
+              uses: actions/upload-artifact@<pin-sha>
+              with:
+                  name: semgrep-report
+                  path: scan-output/semgrep-*
+
             - name: Upload SARIF
-              if: always() # upload even when Semgrep found something and failed the job
+              if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/semgrep.sarif
+                  sarif_file: scan-output/semgrep-${{ env.CURRENT_TIMESTAMP }}.sarif
                   category: semgrep
+
+            - name: Gate (fail on ERROR findings)
+              run: |
+                  n=$(jq '[.results[] | select(.extra.severity=="ERROR")] | length' scan-output/semgrep-${CURRENT_TIMESTAMP}.json)
+                  echo "ERROR-level findings: $n"
+                  [ "$n" -eq 0 ]
 
     trivy-fs:
         runs-on: ubuntu-latest

@@ -34,6 +34,10 @@ ENV SERVER_IP=0.0.0.0
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD ["/bin/sh", "-c", "wget -qO /dev/null http://127.0.0.1:5000/ || exit 1"]
 
+# Remove pip from both the venv and the base image (last root-level action)
+RUN /opt/venv/bin/python -m pip uninstall -y pip \
+ && /usr/local/bin/python -m pip uninstall -y pip
+ 
 USER ${UID}:${UID}
 ENTRYPOINT ["python"]
 CMD ["app.py"]
