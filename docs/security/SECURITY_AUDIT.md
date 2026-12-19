@@ -1,9 +1,10 @@
 # Security audit
 
-This document tracks the security of VAmPI from the baseline we took over (commit `f16052d`) to the current state of the repository. It has two parts:
+This document tracks the security of VAmPI from the baseline we took over (commit `f16052d`) to the current state of the repository. It has three parts:
 
-1. **Findings**: every weakness found in the baseline, by manual review and by the scanners (Trivy, Gitleaks, Semgrep, Hadolint), with its current status. It is the full picture, including what is still open.
+1. **Findings**: every weakness found in the baseline and since, by manual review and by the scanners (Trivy, Gitleaks, Semgrep, Hadolint, ZAP), with its current status. It is the full picture, including what is still open.
 2. **Remediations**: what we changed in the code for each fixed finding, and why we chose that fix.
+3. **False positives and accepted risks**: scanner alerts that are not real weaknesses, and risks we chose to keep, with the reason.
 
 VAmPI is vulnerable on purpose, so some findings are left open for now. A finding is only marked **Fixed** once the change is merged and the scanner that flagged it no longer reports it.
 
@@ -27,7 +28,7 @@ VAmPI is vulnerable on purpose, so some findings are left open for now. A findin
 | 14  | Password checked with `==`                                         | `api_views/users.py` → `login_user`                                                | Timing attack, no hashing                                      | Medium   | Semgrep                  | Fixed   |
 | 15  | Password change without the old password                           | `api_views/users.py` → `update_password`                                           | Takeover with a stolen token                                   | Medium   | Semgrep                  | Fixed   |
 | 16  | JSON built by string formatting                                    | `models/user_model.py` → `User.get_user`, `api_views/users.py` → `get_by_username` | JSON injection, broken responses                               | Medium   | Semgrep                  | Fixed   |
-| 17  | No token revocation (no logout, no denylist)                       | whole API, JWT handling                                                            | Stolen token valid until expiry                                | Medium   | Human                    | Open    |
+| 17  | No token revocation (no logout, no denylist)                       | whole API, JWT handling                                                            | Stolen token valid until expiry                                | Medium   | Human                    | Accepted |
 | 18  | Container runs as root, no `USER`                                  | Dockerfile                                                                         | Container escape impact                                        | Medium   | Trivy, Semgrep           | Fixed   |
 | 19  | Whole context copied (`COPY . /vampi`), incomplete `.dockerignore` | Dockerfile                                                                         | `.git`, DB, secrets baked into image                           | Medium   | Human                    | Fixed   |
 | 20  | Outdated dependencies, `swagger-ui-bundle` unpinned                | requirements.txt                                                                   | Known CVEs, unpredictable builds                               | Medium   | Trivy                    | Fixed   |
@@ -38,7 +39,7 @@ VAmPI is vulnerable on purpose, so some findings are left open for now. A findin
 | 25  | Unpinned base image tag (`python:3.11-alpine`)                     | Dockerfile                                                                         | Non reproducible, silent CVEs                                  | Low      | Human                    | Fixed   |
 | 26  | Dev tools in builder (`bash nano g++`), unpinned, cached           | Dockerfile                                                                         | Needless layers and attack surface                             | Low      | Trivy, Hadolint          | Fixed   |
 | 27  | Swagger UI public                                                  | `/ui/`                                                                             | Full API reconnaissance                                        | Low      | Human                    | Fixed   |
-| 28  | SQLite file created at runtime inside the app directory            | `config.py` → `database/database.db`                                               | No access control, lost on rebuild, not git-ignored            | Low      | Human                    | Open    |
+| 28  | SQLite file created at runtime inside the app directory            | `config.py` → `database/database.db`                                               | No access control, lost on rebuild, not git-ignored            | Low      | Human                    | Fixed   |
 | 29  | Token lifetime too long (`tokentimetolive=3600`)                   | docker-compose.yaml                                                                | Wider window for stolen tokens                                 | Low      | Semgrep                  | Fixed   |
 | 30  | Sample JWT committed in the API spec                               | `openapi_specs/openapi3.yml:193`                                                   | None: false positive, sample token signed with the key from #1 | Info     | Trivy, Gitleaks, Semgrep | Fixed   |
 | 31  | Valid token of a deleted account crashes the handlers              | `api_views/users.py` → `me`, `delete_user`                                         | 500 errors, stack traces in the logs                           | Low      | Human                    | Fixed   |
@@ -58,6 +59,8 @@ VAmPI is vulnerable on purpose, so some findings are left open for now. A findin
 "Source" tells who found the point: "Human" for manual code review, otherwise the tool that flags it.
 
 **Partial** means the main risk is gone but part of the finding remains.
+
+**Accepted** means the risk is known and kept on purpose; the reason is given in section 3.
 
 ## 2. Remediations
 
@@ -97,3 +100,31 @@ These fixes came out of the pre-commit hooks when the application code was first
 | 42               | semgrep         | `openapi_specs/openapi3.yml`, `config.py` → `custom_problem_handler`                                  | The request bodies were bounded since #12, but the URL parameters were not: `{username}` (`GET`, `DELETE`, `PUT …/email`, `PUT …/password`) and `{book_title}` accepted strings of any length, passed to the handlers and to the database queries. | The five URL parameters require 1 to 128 characters in the spec, so Connexion rejects a longer value with a 400 before the handler runs. For a URL parameter, Connexion's raw message holds the submitted value and the whole validation schema but not the parameter name: `custom_problem_handler` now answers `Invalid URL parameter.` for it, and the messages of the request bodies are unchanged. |
 | 43               | semgrep, manual review | `openapi_specs/openapi3.yml`, `api_views/json_schemas.py`, `models/user_model.py` → `init_db_users`, `.env.example` | Only the seed accounts had a minimum length (#32, `ADMIN_PASSWORD`); the passwords chosen by users only needed 1 character since #12, so `register` and `update_password` accepted `a` or `1234`, easy to brute force (no rate limiting yet, #13). Semgrep's Django rule `unvalidated-password` pointed at `set_password`: the rule itself does not apply to this Flask app, but it revealed the missing policy. | Every password field (`register`, `login`, `old_password` and `password` of `update_password`) now requires 12 to 128 characters, the same minimum as `ADMIN_PASSWORD`, in the spec (documented as "at least 12 characters") and in `json_schemas.py`. A shorter password gets a 400 `Invalid value for 'password'` that never echoes it. In development, the app refuses to start if `DEMO_PASSWORD` is set with fewer than 12 characters. The database held no account with a shorter password, so no migration was needed. |
 | 13               | manual review   | `config.py` → `limiter`, `api_views/users.py` → `register_user`, `login_user`, `update_password`, `requirements.txt`, `docker-compose.dast.yaml` | Nothing limited the number of requests: anyone could try thousands of passwords on `/users/v1/login`, create accounts in bulk, or guess the old password on `update_password` with a stolen token, each attempt also costing a password hash. | Flask-Limiter (4.1.1, pinned with `limits` 5.8.0) allows 5 requests per minute per client IP on `register`, `login` and `update_password`, with one counter per route and an in-memory store (one uvicorn process per container). The 6th request answers a 429 `{"status": "fail", "message": "Too Many Requests"}` with the security headers; the other routes are not limited. The limiter is switched by `RATE_LIMIT_ENABLED`, read once in `config.py` and fail-safe: only an explicit `false` or `0` turns it off, a missing or misspelled value keeps it on. It is turned off only in `docker-compose.dast.yaml`, otherwise ZAP would mostly get 429 and stop testing what is behind the limit; dedicated tests cover the limiter itself. Known limit: the counter is per IP, so behind Docker's port mapping or a reverse proxy all clients may share one address; a production deployment behind a proxy must forward the real client IP (`X-Forwarded-For`) and trust it explicitly. |
+| 28               | manual review   | `docker-compose.yaml`, `.gitignore`, `.dockerignore`                                                  | The SQLite file was created at runtime inside the app directory, lost on rebuild and not git-ignored. | The database lives in a Docker volume (`sqlite-db-prod`, `sqlite-db-dev`) and survives rebuilds. `*.db` files are excluded by `.gitignore` and `.dockerignore`. Since #32, `app.py` also creates the missing tables at startup, so the database no longer depends on `/createdb`. |
+
+## 3. False positives and accepted risks
+
+Some scanner alerts are not real weaknesses in this application, and some risks are kept on purpose. Each one is listed here with the reason, so that the next scan can be read quickly and the decision can be challenged.
+
+### Accepted risks
+
+| Risk | Source | Why it is accepted | What limits it |
+| ---- | ------ | ------------------ | -------------- |
+| **#17 No token revocation** (no logout, no denylist) | Human | A denylist needs a shared store and a lookup on every request, which is out of proportion for this API. | Tokens live 60 s in production (`tokentimetolive`, 300 s in development only). Known limit: a stolen token, or the token of a user who just changed their password or whose account was deleted, stays valid for at most 60 s; a deleted account's token gets a 401 anyway (#31). |
+| **HTTP Only Site** (Medium) | ZAP | The containers serve plain HTTP on purpose: TLS is the job of the deployment (reverse proxy or load balancer with a certificate), not of uvicorn. | Ports are published on `127.0.0.1` only by default (#21), so the API is not reachable from the network in the provided setup. A real deployment must put HTTPS in front of it. |
+| **Cross Site Scripting Weakness (Persistent in JSON Response)** (Low, low confidence) | ZAP | A book title such as `<script>alert(1);</script>` is stored and returned as is in `GET /books/v1`. The API only returns `application/json`, which browsers do not run as HTML. | `X-Content-Type-Options: nosniff` (#34) stops browsers from treating the response as HTML. A client that displays the data in an HTML page must encode it, as for any data coming from an API. |
+| **Content Security Policy (CSP) Header Not Set** (Medium) | ZAP | CSP protects HTML pages, and the API only returns JSON. The only instance reported is the empty `204` of `PUT /users/v1/{username}/email`, which has no content to protect. A strict policy (`default-src 'none'`) would also break the Swagger UI used in development. | `nosniff` (#34) and `Cross-Origin-Resource-Policy: same-origin` (#36) are set on every response. |
+
+### False positives
+
+| Alert | Source | Why it is a false positive |
+| ----- | ------ | -------------------------- |
+| `debug-handler-exposed` on `api_views/users.py` → `debug` | Semgrep (custom rule) | The rule matches any function whose name contains "debug", without looking at its content. `/users/v1/_debug` is admin only since #5: `get_admin_user` in the handler and `security: bearerAuth` in the spec. |
+| `python.django.security.audit.unvalidated-password` on `set_password` (`api_views/users.py`, `models/user_model.py`) ×2 | Semgrep (community rule) | This is a Django rule (`django.contrib.auth.password_validation`) triggered by the method name `set_password`; the application uses Flask, not Django. The gap it pointed at, no password policy, is fixed by #43: every password field requires 12 to 128 characters, checked by Connexion before the handler. |
+| **Format String Error** (Medium) on `{username}` and `{book_title}` | ZAP | ZAP sends double-encoded payloads such as `%2525n%2525s…`; once decoded they exceed 128 characters, so since #42 they get a clean 400 `Invalid URL parameter.` while the reference value `ZAP` gets a 404. ZAP reads this change of response as a format string error. Replaying the exact requests gives a JSON 400 with the security headers and the connection stays open. The application never uses an input as a format string: responses are built with `json.dumps` and SQL queries are parameterized by SQLAlchemy. |
+
+These Semgrep results are WARNING level: the pre-commit hook and the CI run Semgrep with `--severity ERROR`, so they never block a commit or a merge.
+
+### Informational alerts
+
+ZAP also reports **Authentication Request Identified** (it recognized `POST /users/v1/login`) and **User Agent Fuzzer** (`POST /books/v1` answers differently when the same request is replayed: the first one creates the book, the next ones get `Book Already exists!`). Neither is a weakness and there is nothing to fix.

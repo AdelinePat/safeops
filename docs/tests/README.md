@@ -1,10 +1,10 @@
 # Integration tests
 
-Black-box regression tests for the security fixes listed in [SECURITY_AUDIT.md](../../docs/SECURITY_AUDIT.md).
+Black-box regression tests for the security fixes listed in [SECURITY_AUDIT.md](../security/SECURITY_AUDIT.md).
 
 The tests communicate with a running `vampi-secure` container over HTTP. They never import the application code.
 
-Each test name carries its ID from [SECURITY_TESTING_TODO.md](../../docs/SECURITY_TESTING_TODO.md), section 3, and its comment identifies the corresponding security finding.
+Each test name carries its ID from [SECURITY_TESTING_TODO.md](../security/SECURITY_TESTING_TODO.md), section 3, and its comment identifies the corresponding security finding.
 
 ## Run locally
 

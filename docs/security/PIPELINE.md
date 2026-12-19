@@ -70,12 +70,12 @@ These thresholds are the CI ones. The commands in [SCANS.md](SCANS.md) are for l
 **Why we chose option 1:**
 
 - **It would not prevent exposure.** Every commit is mirrored to the school repository. A secret found by a branch-push scan is already on two remotes and must be rotated anyway. The scan would only tell us sooner.
-- **The early-feedback need is already covered locally.** The pre-commit hooks already run Gitleaks, `detect-private-key` and Semgrep before a commit exists (see [SECURITY.md](../SECURITY.md)). The Semgrep hook uses the same version, rules and severity threshold as the CI job. That is cheaper and earlier than any CI run.
+- **The early-feedback need is already covered locally.** The pre-commit hooks already run Gitleaks, `detect-private-key` and Semgrep before a commit exists (see [SECURITY.md](../../SECURITY.md)). The Semgrep hook uses the same version, rules and severity threshold as the CI job. That is cheaper and earlier than any CI run.
 - **Duplication.** Once a PR is open, each commit would trigger `static` twice (branch push and `pull_request`) for the same code, and two trigger files would need to stay in sync.
 - **Only the PR run can be enforced.** Branch protection requires checks from the PR run. A push-time scan would be informational only.
 - **The window is short.** In GitHub flow a branch exists to become a PR. Opening a draft PR early gives the same feedback from `ci.yaml`, with no extra workflow.
 
-**Trade-off we accept:** someone who pushes a branch without opening a PR gets no automated feedback until the PR exists. Local hooks are the only control until then, and they can be skipped with `--no-verify` (see the limitation in [SECURITY.md](../SECURITY.md)). CI is the control that cannot be skipped.
+**Trade-off we accept:** someone who pushes a branch without opening a PR gets no automated feedback until the PR exists. Local hooks are the only control until then, and they can be skipped with `--no-verify` (see the limitation in [SECURITY.md](../../SECURITY.md)). CI is the control that cannot be skipped.
 
 **Revisit if:** the team grows, runner minutes stop being a constraint, or branches start living long without PRs.
 
@@ -148,7 +148,7 @@ These thresholds are the CI ones. The commands in [SCANS.md](SCANS.md) are for l
 
 ## 4. Required checks
 
-These names go in the branch protection ruleset for `main` (see [CONTRIBUTING.md](../CONTRIBUTING.md#6-branch-protection-rules)). A called workflow's check is named `<caller job> / <called job>`:
+These names go in the branch protection ruleset for `main` (see [CONTRIBUTING.md](../../CONTRIBUTING.md#6-branch-protection-rules)). A called workflow's check is named `<caller job> / <called job>`:
 
 | Required check      |
 | ------------------- |
@@ -177,4 +177,4 @@ The names above are the ones shown in the job graph of a run in the Actions tab.
 
 - [Scanning tools, versions and thresholds: SCANS.md](SCANS.md)
 - [Findings from scans: SECURITY_AUDIT.md](SECURITY_AUDIT.md)
-- [Security mechanisms: SECURITY.md](../SECURITY.md)
+- [Security mechanisms: SECURITY.md](../../SECURITY.md)
