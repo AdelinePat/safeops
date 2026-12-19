@@ -8,9 +8,6 @@ from helpers import assert_fail_body, unique
 HEADER_PROBES = [("GET", "/", 200), ("GET", "/me", 401), ("GET", "/no-such-route", 404)]
 PROBE_IDS = [f"{code}" for _, _, code in HEADER_PROBES]
 
-HEADERS_REGRESSION = ("#34 to #36 open on main: PR #21 dropped the security headers middleware, "
-                      "PR #23 restores it. Remove this mark when it is merged.")
-
 
 def test_home_is_public_and_valid_json(api):
     resp = api.get("/")
@@ -90,9 +87,8 @@ def test_no_version_leak_in_headers(api):
 
 
 # IT-13: many failed logins in a row end with a 429 in the app format (#13)
-# Needs the limiter on: run alone against a fresh container (`pytest -m ratelimit`, run.sh does it).
+# Needs the limiter on: run alone against a fresh container, see docs/tests/README.md.
 @pytest.mark.ratelimit
-@pytest.mark.xfail(reason="#13 open on main: rate limiting comes with PR #23. Remove this mark when it is merged.")
 def test_it13_login_is_rate_limited(api):
     payload = {"username": unique("brute"), "password": "wrong-password-123"}
     statuses = []
