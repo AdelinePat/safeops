@@ -89,35 +89,75 @@ jobs:
             security-events: write
         steps:
             - name: Checkout repository
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
             - name: Get image from cache or pull and cache
-            - uses: ./.github/cached-image
+              uses: ./.github/cached-image
               with:
                   image: aquasec/trivy:${{ env.TRIVY_VERSION }}
 
-            - name: Run Trivy (filesystem)
+            - name: Run Trivy (full report, no gate)
               run: |
                   mkdir -p scan-output
-                  docker run --rm -v "$PWD:/src" -w /src \
-                    aquasec/trivy:${TRIVY_VERSION} \
-                    fs \
-                      --scanners vuln,misconfig,secret \
-                      --severity HIGH,CRITICAL \
-                      --ignore-unfixed \
-                      --exit-code 1 \
-                      --format sarif \
-                      --output scan-output/trivy-fs.sarif \
-                      .
+                  echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+                  trivy() {
+                    docker run --rm -v "$PWD:/src" -w /src \
+                      aquasec/trivy:${TRIVY_VERSION} "$@"
+                  }
+                  # 1. scan once, everything, JSON is the source of truth
+                  trivy fs --scanners vuln,misconfig,secret \
+                    --ignore-unfixed \
+                    --format json --output scan-output/trivy-fs.json .
+                  # 2. derive the other formats from the JSON (no rescan)
+                  trivy convert --format sarif --output scan-output/trivy-fs.sarif scan-output/trivy-fs.json
+                  trivy convert --format table --output scan-output/trivy-fs.txt   scan-output/trivy-fs.json
+
+            - name: Timestamp reports
+              if: always()
+              run: |
+                  for ext in json sarif txt; do
+                    mv "scan-output/trivy-fs.${ext}" "scan-output/trivy-fs-${CURRENT_TIMESTAMP}.${ext}"
+                  done
+
+            - name: Job summary (findings per severity)
+              if: always()
+              run: |
+                  f="scan-output/trivy-fs-${CURRENT_TIMESTAMP}.json"
+                  {
+                    echo "### Trivy fs (${CURRENT_TIMESTAMP} UTC)"
+                    echo "| Severity | Vulnerabilities | Misconfigurations | Secrets |"
+                    echo "|---|---|---|---|"
+                    for s in CRITICAL HIGH MEDIUM LOW UNKNOWN; do
+                      v=$(jq --arg s "$s" '[.Results[]?.Vulnerabilities[]?    | select(.Severity==$s)] | length' "$f")
+                      m=$(jq --arg s "$s" '[.Results[]?.Misconfigurations[]? | select(.Severity==$s)] | length' "$f")
+                      x=$(jq --arg s "$s" '[.Results[]?.Secrets[]?           | select(.Severity==$s)] | length' "$f")
+                      echo "| $s | $v | $m | $x |"
+                    done
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload report artifact
+              if: always()
+              uses: actions/upload-artifact@<pin-sha>
+              with:
+                  name: trivy-fs-report
+                  path: scan-output/trivy-fs-*
 
             - name: Upload SARIF
               if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/trivy-fs.sarif
+                  sarif_file: scan-output/trivy-fs-${{ env.CURRENT_TIMESTAMP }}.sarif
                   category: trivy-fs
+
+            - name: Gate (fail on HIGH/CRITICAL)
+              run: |
+                  f="scan-output/trivy-fs-${CURRENT_TIMESTAMP}.json"
+                  n=$(jq '[.Results[]? | (.Vulnerabilities[]?, .Misconfigurations[]?, .Secrets[]?)
+                           | select(.Severity=="HIGH" or .Severity=="CRITICAL")] | length' "$f")
+                  echo "HIGH/CRITICAL findings: $n"
+                  [ "$n" -eq 0 ]
 
     gitleaks:
         runs-on: ubuntu-latest
