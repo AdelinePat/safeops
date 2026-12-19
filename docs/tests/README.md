@@ -2,10 +2,10 @@
 
 Regression tests for the security fixes listed in [SECURITY_AUDIT.md](../security/SECURITY_AUDIT.md). There are two suites, both run in CI on every pull request:
 
-| Suite | Folder | Checks | CI job |
-|---|---|---|---|
+| Suite                                   | Folder              | Checks                                         | CI job        |
+| --------------------------------------- | ------------------- | ---------------------------------------------- | ------------- |
 | [Integration tests](#integration-tests) | `tests/integration` | The API's behavior, over HTTP (IT-01 to IT-17) | `integration` |
-| [Image tests](#image-tests) | `tests/image` | The built Docker image (IC-01 to IC-04) | `image-tests` |
+| [Image tests](#image-tests)             | `tests/image`       | The built Docker image (IC-01 to IC-04)        | `image-tests` |
 
 ## Integration tests
 
@@ -17,7 +17,7 @@ Each test name carries its ID from [SECURITY_TESTING_TODO.md](../security/SECURI
 
 ### Run locally
 
-Integration tests use the root `docker-compose.yaml` and the project's root `.env` file.
+Integration tests use the root `docker-compose.yml` and the project's root `.env` file.
 
 Make sure `.env` defines the required application settings, including:
 
@@ -75,17 +75,17 @@ The `RATE_LIMIT_ENABLED` variable is passed to both the application and test con
 
 ### Files
 
-| File | Purpose |
-|---|---|
-| `Dockerfile` | Builds the Python integration-test runner. |
-| `requirements-dev.txt` | Python dependencies required by the tests. |
-| `pytest.ini` | Pytest configuration and test markers. |
-| `conftest.py` | Fixtures: HTTP API client, user factory, admin token and secret key. |
-| `helpers.py` | HTTP client and shared response-format assertions. |
-| `test_auth.py` | IT-01, IT-03, IT-17: authentication, forged and expired tokens, login enumeration. |
-| `test_users.py` | IT-02, IT-04, IT-05, IT-07, IT-08, IT-10, IT-16: accounts, password policy, admin routes, SQL injection and ReDoS. |
-| `test_books.py` | IT-06: book ownership, per-user titles and input limits. |
-| `test_exposure.py` | IT-09, IT-11 to IT-15: hidden documentation, `/createdb`, error responses, security headers and rate limiting. |
+| File                   | Purpose                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `Dockerfile`           | Builds the Python integration-test runner.                                                                         |
+| `requirements-dev.txt` | Python dependencies required by the tests.                                                                         |
+| `pytest.ini`           | Pytest configuration and test markers.                                                                             |
+| `conftest.py`          | Fixtures: HTTP API client, user factory, admin token and secret key.                                               |
+| `helpers.py`           | HTTP client and shared response-format assertions.                                                                 |
+| `test_auth.py`         | IT-01, IT-03, IT-17: authentication, forged and expired tokens, login enumeration.                                 |
+| `test_users.py`        | IT-02, IT-04, IT-05, IT-07, IT-08, IT-10, IT-16: accounts, password policy, admin routes, SQL injection and ReDoS. |
+| `test_books.py`        | IT-06: book ownership, per-user titles and input limits.                                                           |
+| `test_exposure.py`     | IT-09, IT-11 to IT-15: hidden documentation, `/createdb`, error responses, security headers and rate limiting.     |
 
 ### Test scope
 
@@ -109,12 +109,12 @@ Findings listed in section 3 of `SECURITY_TESTING_TODO.md` as "cannot be covered
 
 Checks on the built image itself, with the docker CLI and no HTTP. They lock the image hardening, which the integration tests cannot see and which Trivy (known CVEs and secrets) and Hadolint (Dockerfile lint) do not check.
 
-| ID | Check | Finding |
-|---|---|---|
-| IC-01 | The container runs as UID 10001, not root | #18 |
-| IC-02 | No `.git`, `.env`, `.github`, tests, docs, database file or scan report in `/vampi` | #19 |
-| IC-03 | The image defines a `HEALTHCHECK` | #33 |
-| IC-04 | pip is not in the image | #26 |
+| ID    | Check                                                                               | Finding |
+| ----- | ----------------------------------------------------------------------------------- | ------- |
+| IC-01 | The container runs as UID 10001, not root                                           | #18     |
+| IC-02 | No `.git`, `.env`, `.github`, tests, docs, database file or scan report in `/vampi` | #19     |
+| IC-03 | The image defines a `HEALTHCHECK`                                                   | #33     |
+| IC-04 | pip is not in the image                                                             | #26     |
 
 ### Run locally
 

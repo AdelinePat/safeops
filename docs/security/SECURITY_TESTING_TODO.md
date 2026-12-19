@@ -8,20 +8,20 @@ Tick a box only when the change is merged and the pipeline is green. Context: [P
 
 DAST (here OWASP ZAP) attacks the running app from outside, using the OpenAPI spec as the map. It sees what an outside client sees, as one logged-in user (`name1`).
 
-| Topic | ZAP? | Notes |
-| --- | --- | --- |
-| Missing or leaky response headers (nosniff, CORP, CSP, `Server` version) | Yes | Passive rules, always on. |
-| Cross-origin policy (CORP, CORS misconfiguration) | Yes | Cross-origin headers and `Access-Control-Allow-Origin`. |
-| SQL injection, XSS, command injection, path traversal | Yes | Active scan, but only on parameters described in the spec. |
-| Error and debug information leaks (stack traces, versions) | Yes | Depends on ZAP triggering the error. |
-| Rate limiting (#13) | No | No standard rule. Needs a test that sends many requests. |
-| ReDoS (#12) | No | No standard rule. Needs a timing test with a crafted input. |
-| DoS and latency | No | ZAP is not a load tool. Use a load tool (k6, hey) outside CI. |
-| Broken authorization (#4, #8, #15), mass assignment (#7) | No | Needs two users and knowledge of who owns what. |
-| Token lifetime or revocation (#17, #29) | No | Needs logic: log in, wait, reuse. |
-| Password storage and hashing (#10, #14) | No | Not visible from outside. SAST and review. |
+| Topic                                                                    | ZAP? | Notes                                                         |
+| ------------------------------------------------------------------------ | ---- | ------------------------------------------------------------- |
+| Missing or leaky response headers (nosniff, CORP, CSP, `Server` version) | Yes  | Passive rules, always on.                                     |
+| Cross-origin policy (CORP, CORS misconfiguration)                        | Yes  | Cross-origin headers and `Access-Control-Allow-Origin`.       |
+| SQL injection, XSS, command injection, path traversal                    | Yes  | Active scan, but only on parameters described in the spec.    |
+| Error and debug information leaks (stack traces, versions)               | Yes  | Depends on ZAP triggering the error.                          |
+| Rate limiting (#13)                                                      | No   | No standard rule. Needs a test that sends many requests.      |
+| ReDoS (#12)                                                              | No   | No standard rule. Needs a timing test with a crafted input.   |
+| DoS and latency                                                          | No   | ZAP is not a load tool. Use a load tool (k6, hey) outside CI. |
+| Broken authorization (#4, #8, #15), mass assignment (#7)                 | No   | Needs two users and knowledge of who owns what.               |
+| Token lifetime or revocation (#17, #29)                                  | No   | Needs logic: log in, wait, reuse.                             |
+| Password storage and hashing (#10, #14)                                  | No   | Not visible from outside. SAST and review.                    |
 
-**Rule of thumb:** ZAP finds *configuration and injection* problems. Integration tests find *logic* problems. Semgrep and review find *code* problems. We need all three.
+**Rule of thumb:** ZAP finds _configuration and injection_ problems. Integration tests find _logic_ problems. Semgrep and review find _code_ problems. We need all three.
 
 ## 1. TODO: current ZAP findings
 
@@ -29,11 +29,11 @@ Source: [SECURITY_AUDIT.md](SECURITY_AUDIT.md), findings #34 to #36. All are Low
 
 - [ ] **Step 0: confirm the list.** Download the `zap-report` artifact of the latest run on `main` (or run ZAP locally, see [SCANS.md](SCANS.md)) and check that the report has no other alert than #34 to #36. Add any missing one to the audit.
 
-| # | Finding | ZAP rule (verify in `zap-report.json`, field `pluginId`) | What was found | What to do | Done |
-| --- | --- | --- | --- | --- | --- |
-| 34 | `X-Content-Type-Options: nosniff` missing | 10021 | Responses lack the header, so browsers may guess the content type. | Add `X-Content-Type-Options: nosniff` to every response. | [x] |
-| 35 | `Server` header leaks versions | 10036 | Header shows server and Python versions (Werkzeug/2.2.3 Python/3.12.16 in the audit). | Stop sending the version. First check what the header says today: the app now runs under uvicorn, so the value may have changed. With uvicorn, disable it with `server_header=False` (or `--no-server-header`). | [x] |
-| 36 | `Cross-Origin-Resource-Policy` missing | 90004 | No cross-origin isolation header. | Add `Cross-Origin-Resource-Policy: same-origin`. The same ZAP rule may also ask for `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`: add them if the report lists them. | [x] |
+| #   | Finding                                   | ZAP rule (verify in `zap-report.json`, field `pluginId`) | What was found                                                                        | What to do                                                                                                                                                                                                      | Done |
+| --- | ----------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 34  | `X-Content-Type-Options: nosniff` missing | 10021                                                    | Responses lack the header, so browsers may guess the content type.                    | Add `X-Content-Type-Options: nosniff` to every response.                                                                                                                                                        | [x]  |
+| 35  | `Server` header leaks versions            | 10036                                                    | Header shows server and Python versions (Werkzeug/2.2.3 Python/3.12.16 in the audit). | Stop sending the version. First check what the header says today: the app now runs under uvicorn, so the value may have changed. With uvicorn, disable it with `server_header=False` (or `--no-server-header`). | [x]  |
+| 36  | `Cross-Origin-Resource-Policy` missing    | 90004                                                    | No cross-origin isolation header.                                                     | Add `Cross-Origin-Resource-Policy: same-origin`. The same ZAP rule may also ask for `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`: add them if the report lists them.                         | [x]  |
 
 **How #34 and #36 were fixed once, for every response:** one response hook (middleware) that sets the headers. Idea:
 
@@ -84,14 +84,14 @@ To create a starting file with every rule, run the ZAP script with `-g rules.con
 
 Rule IDs are from memory of ZAP's list: verify each one against `pluginId` in your own report before committing.
 
-| Level | When | Rules | Why |
-| --- | --- | --- | --- |
-| FAIL, as soon as the fix is merged | Section 1 | 10021 (nosniff), 10036 (Server version), 90004 (CORP) | Lock the fixes. |
-| FAIL, now | Right away, after one clean run | 40018 SQL injection, 40012 and 40014 XSS, 90020 command injection, 90019 server-side code injection, 6 path traversal, 40003 CRLF injection | High impact, normally zero findings, so no noise. |
-| FAIL, later | After the header hook exists | 10038 (CSP), 10020 (clickjacking), 10063 (Permissions-Policy), plus the other headers the hook sets | The hook makes them free to satisfy. Lock the full set. |
-| FAIL, later | After a review of the report | 90022 (application error disclosure), 10023 (debug error messages), 10098 (CORS misconfiguration) | May need code changes or a decided CORS policy first. Tie to #5 and #24. |
-| WARN, keep | Informational | 10049 (cacheable content), 10096 (timestamp disclosure), 10109 (modern web app), and any new rule | Useful to read, too noisy to block. |
-| IGNORE, with reason | Does not apply | Cookie rules (10010, 10011, 10054) while the API sets no cookies | Remove the IGNORE if cookies are ever added. |
+| Level                              | When                            | Rules                                                                                                                                       | Why                                                                      |
+| ---------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| FAIL, as soon as the fix is merged | Section 1                       | 10021 (nosniff), 10036 (Server version), 90004 (CORP)                                                                                       | Lock the fixes.                                                          |
+| FAIL, now                          | Right away, after one clean run | 40018 SQL injection, 40012 and 40014 XSS, 90020 command injection, 90019 server-side code injection, 6 path traversal, 40003 CRLF injection | High impact, normally zero findings, so no noise.                        |
+| FAIL, later                        | After the header hook exists    | 10038 (CSP), 10020 (clickjacking), 10063 (Permissions-Policy), plus the other headers the hook sets                                         | The hook makes them free to satisfy. Lock the full set.                  |
+| FAIL, later                        | After a review of the report    | 90022 (application error disclosure), 10023 (debug error messages), 10098 (CORS misconfiguration)                                           | May need code changes or a decided CORS policy first. Tie to #5 and #24. |
+| WARN, keep                         | Informational                   | 10049 (cacheable content), 10096 (timestamp disclosure), 10109 (modern web app), and any new rule                                           | Useful to read, too noisy to block.                                      |
+| IGNORE, with reason                | Does not apply                  | Cookie rules (10010, 10011, 10054) while the API sets no cookies                                                                            | Remove the IGNORE if cookies are ever added.                             |
 
 ### Other DAST tasks
 
@@ -116,26 +116,26 @@ Status: **todo** (should pass), **xfail** (finding still open, test written firs
 
 The tests are in [tests/integration](../tests/README.md). Finding numbers below follow [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (the header findings are #34 to #36 there).
 
-| ID | Test | Finding | Status |
-| --- | --- | --- | --- |
-| IT-01 | Protected routes answer 401 without a token and with an invalid token | #22, #4, #1 | written |
-| IT-02 | Registering with `admin: true` does not create an admin user | #7 | written |
-| IT-03 | Login gives the same error for an unknown user and a wrong password | #11 | written |
-| IT-04 | Password change is refused without the correct old password | #15 | written |
-| IT-05 | User A cannot change user B's password or email | #4, #41 | written |
-| IT-06 | User A cannot read the secret of a book owned by user B | #8 | written |
-| IT-07 | A SQL injection payload as username returns no data and no 500 | #3 | written |
-| IT-08 | `/users/v1/_debug` never contains `password` fields | #9 | written |
-| IT-09 | `/ui/` and the spec answer 404 in production | #27 | written |
-| IT-10 | A username with quotes returns valid JSON | #16 | written (fixed, passes) |
-| IT-11 | `/users/v1/_debug` requires authentication | #5 | written (fixed, passes) |
-| IT-12 | `/createdb` answers 404 in production, like an unknown route | #6 | written (fixed, passes) |
-| IT-13 | Rate limit: many failed logins in a row end with a 429 | #13 | written, passing (fixed by PR #23); runs in its own CI step, limiter on |
-| IT-14 | Responses carry `X-Content-Type-Options: nosniff` (also on 401 and 404) | #34 | written, passing (fixed by PR #23) |
-| IT-15 | Responses carry `Cross-Origin-Resource-Policy` and no `Server` header | #35, #36 | written, passing (fixed by PR #23) |
-| IT-16 | A crafted email on `update_email` answers within a time limit (ReDoS) | #12 | written (fixed, passes) |
-| IT-17 | An expired token is refused | #29 | written (forged expired token, signed with the run's `SECRET_KEY`) |
-| IT-18 | A token stops working after logout | #17 | not written: no logout, #17 is an accepted risk |
+| ID    | Test                                                                    | Finding     | Status                                                                  |
+| ----- | ----------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------- |
+| IT-01 | Protected routes answer 401 without a token and with an invalid token   | #22, #4, #1 | written                                                                 |
+| IT-02 | Registering with `admin: true` does not create an admin user            | #7          | written                                                                 |
+| IT-03 | Login gives the same error for an unknown user and a wrong password     | #11         | written                                                                 |
+| IT-04 | Password change is refused without the correct old password             | #15         | written                                                                 |
+| IT-05 | User A cannot change user B's password or email                         | #4, #41     | written                                                                 |
+| IT-06 | User A cannot read the secret of a book owned by user B                 | #8          | written                                                                 |
+| IT-07 | A SQL injection payload as username returns no data and no 500          | #3          | written                                                                 |
+| IT-08 | `/users/v1/_debug` never contains `password` fields                     | #9          | written                                                                 |
+| IT-09 | `/ui/` and the spec answer 404 in production                            | #27         | written                                                                 |
+| IT-10 | A username with quotes returns valid JSON                               | #16         | written (fixed, passes)                                                 |
+| IT-11 | `/users/v1/_debug` requires authentication                              | #5          | written (fixed, passes)                                                 |
+| IT-12 | `/createdb` answers 404 in production, like an unknown route            | #6          | written (fixed, passes)                                                 |
+| IT-13 | Rate limit: many failed logins in a row end with a 429                  | #13         | written, passing (fixed by PR #23); runs in its own CI step, limiter on |
+| IT-14 | Responses carry `X-Content-Type-Options: nosniff` (also on 401 and 404) | #34         | written, passing (fixed by PR #23)                                      |
+| IT-15 | Responses carry `Cross-Origin-Resource-Policy` and no `Server` header   | #35, #36    | written, passing (fixed by PR #23)                                      |
+| IT-16 | A crafted email on `update_email` answers within a time limit (ReDoS)   | #12         | written (fixed, passes)                                                 |
+| IT-17 | An expired token is refused                                             | #29         | written (forged expired token, signed with the run's `SECRET_KEY`)      |
+| IT-18 | A token stops working after logout                                      | #17         | not written: no logout, #17 is an accepted risk                         |
 
 Notes on the harder ones:
 
@@ -147,12 +147,12 @@ Notes on the harder ones:
 
 Cheap checks on the same image. All written, in `tests/image/test_image.py`, and run by their own CI job (`image-tests`), see [docs/tests/README.md](../tests/README.md#image-tests):
 
-| ID | Check | Finding | How |
-| --- | --- | --- | --- |
-| IC-01 | Container runs as UID 10001, not root | #18 | `docker run --rm --entrypoint id vampi:ci -u` |
-| IC-02 | No `.git`, `.env`, tests, docs, database file or scan report in the image | #19 | `docker run --rm --entrypoint find vampi:ci /vampi -type f` |
-| IC-03 | The image defines a `HEALTHCHECK` | #33 | `docker inspect` on `.Config.Healthcheck` |
-| IC-04 | pip is not in the image | #26 | `docker run --rm --entrypoint python vampi:ci -m pip --version` must fail |
+| ID    | Check                                                                     | Finding | How                                                                       |
+| ----- | ------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------- |
+| IC-01 | Container runs as UID 10001, not root                                     | #18     | `docker run --rm --entrypoint id vampi:ci -u`                             |
+| IC-02 | No `.git`, `.env`, tests, docs, database file or scan report in the image | #19     | `docker run --rm --entrypoint find vampi:ci /vampi -type f`               |
+| IC-03 | The image defines a `HEALTHCHECK`                                         | #33     | `docker inspect` on `.Config.Healthcheck`                                 |
+| IC-04 | pip is not in the image                                                   | #26     | `docker run --rm --entrypoint python vampi:ci -m pip --version` must fail |
 
 ### Findings that integration tests cannot cover
 
@@ -160,7 +160,7 @@ These stay with the scanners and the code review: #1 and #2 (Semgrep), #10 and #
 
 ### How to set up
 
-> **Status: done, with two differences from the plan below.** pytest runs in its own container (the `tests` service of `docker-compose.yaml`), not on the runner, and the image checks are in `tests/image`, run with `unittest` by a separate job. The current instructions are in [docs/tests/README.md](../tests/README.md).
+> **Status: done, with two differences from the plan below.** pytest runs in its own container (the `tests` service of `docker-compose.yml`), not on the runner, and the image checks are in `tests/image`, run with `unittest` by a separate job. The current instructions are in [docs/tests/README.md](../tests/README.md).
 
 **Where things live:**
 
@@ -239,9 +239,9 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 
 export SECRET_KEY=$(openssl rand -hex 32)
-docker compose -f docker-compose.yaml -f docker-compose.dast.yaml up -d --build vampi-secure
+docker compose -f docker-compose.yml -f docker-compose.dast.yml up -d --build vampi-secure
 pytest tests/integration -v
-docker compose -f docker-compose.yaml -f docker-compose.dast.yaml down -v
+docker compose -f docker-compose.yml -f docker-compose.dast.yml down -v
 ```
 
 **Run in CI:** a new called workflow `_integration.yml`, with a job `needs: build`, next to `image-scan` and `dast`:

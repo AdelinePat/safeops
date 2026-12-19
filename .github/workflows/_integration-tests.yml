@@ -36,7 +36,7 @@ jobs:
               run: |
                   sed -i '/^[[:space:]]*vampi-secure:/,/^[[:space:]]*vampi-dev:/ {
                     /^[[:space:]]*build:/s|^\([[:space:]]*\)build:.*$|\1image: vampi:ci|
-                  }' docker-compose.yaml
+                  }' docker-compose.yml
 
             - name: Generate integration credentials
               run: |
@@ -66,10 +66,10 @@ jobs:
             # IT-13 needs the limiter on and a fresh container (its counters are in memory)
             - name: Run rate-limit test
               env:
-                RATE_LIMIT_ENABLED: "true"
+                  RATE_LIMIT_ENABLED: "true"
               run: |
-                docker compose up -d --no-build --force-recreate --wait vampi-secure
-                docker compose run --rm tests -m ratelimit
+                  docker compose up -d --no-build --force-recreate --wait vampi-secure
+                  docker compose run --rm tests -m ratelimit
 
             - name: App logs
               if: failure()

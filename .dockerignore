@@ -5,7 +5,7 @@
 # Docker files
 Dockerfile
 .dockerignore
-docker-compose.yaml
+docker-compose.yml
 
 # Python artifacts
 **/__pycache__

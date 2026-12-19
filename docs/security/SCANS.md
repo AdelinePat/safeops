@@ -35,6 +35,7 @@ docker run --rm \
     --output "reports/trivy-${DATE}.txt" \
     .
 ```
+
 ## Trivy (image)
 
 Scans the built Docker image for vulnerabilities and secrets. The filesystem scan above looks at the repository files, this one looks at what is actually inside the image (base image, OS packages, Python dependencies).
@@ -60,7 +61,6 @@ This is a documented limit, not a claim that these vulnerabilities do not exist.
 
 **How we keep it visible:** run the scan without the flag to list the
 unfixed findings, and review them when bumping the base image or dependencies:
-
 
 ```bash
 TRIVY_VERSION=0.77.0
@@ -167,6 +167,7 @@ logs in, and scans every route of `openapi_specs/openapi3.yml` with that
 user's token. Needs Docker Compose, `curl`, `jq` and `openssl`.
 
 Script is written in [zap_scan.sh](./zap_scan.sh) and is executable in bash
+
 ```bash
 chmod +x docs/zap_scan.sh
 ./docs/zap_scan.sh
@@ -183,7 +184,7 @@ app answered. If most codes are 401, the token was not accepted and the scan
 tested nothing: stop and look at the login step.
 
 The app is left running so you can read its logs
-(`docker compose -f docker-compose.yaml -f docker-compose.dast.yaml logs vampi-secure`).
+(`docker compose -f docker-compose.yml -f docker-compose.dast.yml logs vampi-secure`).
 Stop it with the same command and `down -v`.
 
 DAST reports findings but does not fail the CI job yet. Locally, nothing fails either.
