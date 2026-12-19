@@ -175,7 +175,7 @@ jobs:
             - name: Run Gitleaks (full report, no gate)
               run: |
                   mkdir -p scan-output
-                  echo "TS=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+                  echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
                   gitleaks() {
                     docker run --rm --user "$(id -u):$(id -g)" \
                       -v "$PWD:/repo" \
@@ -194,15 +194,15 @@ jobs:
               if: always()
               run: |
                   for ext in json sarif txt; do
-                    mv "scan-output/gitleaks.${ext}" "scan-output/gitleaks-${TS}.${ext}"
+                    mv "scan-output/gitleaks.${ext}" "scan-output/gitleaks-${CURRENT_TIMESTAMP}.${ext}"
                   done
 
             - name: Job summary (leaks found)
               if: always()
               run: |
-                  n=$(jq 'length' "scan-output/gitleaks-${TS}.json")
+                  n=$(jq 'length' "scan-output/gitleaks-${CURRENT_TIMESTAMP}.json")
                   {
-                    echo "### Gitleaks (${TS} UTC)"
+                    echo "### Gitleaks (${CURRENT_TIMESTAMP} UTC)"
                     echo "| Metric | Count |"
                     echo "|---|---|"
                     echo "| Secrets detected | $n |"
@@ -219,12 +219,12 @@ jobs:
               if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/gitleaks-${{ env.TS }}.sarif
+                  sarif_file: scan-output/gitleaks-${{ env.CURRENT_TIMESTAMP }}.sarif
                   category: gitleaks
 
             - name: Gate (fail if any secret found)
               run: |
-                  n=$(jq 'length' "scan-output/gitleaks-${TS}.json")
+                  n=$(jq 'length' "scan-output/gitleaks-${CURRENT_TIMESTAMP}.json")
                   echo "Secrets detected: $n"
                   [ "$n" -eq 0 ]
 
@@ -248,7 +248,7 @@ jobs:
             - name: Run Hadolint (full report, no gate) # image tag has a v prefix
               run: |
                   mkdir -p scan-output
-                  echo "TS=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+                  echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
                   hadolint() {
                     docker run --rm -v "$PWD:/src" -w /src \
                       hadolint/hadolint:v${HADOLINT_VERSION} \
@@ -262,15 +262,15 @@ jobs:
               if: always()
               run: |
                   for ext in json sarif txt; do
-                    mv "scan-output/hadolint.${ext}" "scan-output/hadolint-${TS}.${ext}"
+                    mv "scan-output/hadolint.${ext}" "scan-output/hadolint-${CURRENT_TIMESTAMP}.${ext}"
                   done
 
             - name: Job summary (findings per level)
               if: always()
               run: |
-                  f="scan-output/hadolint-${TS}.json"
+                  f="scan-output/hadolint-${CURRENT_TIMESTAMP}.json"
                   {
-                    echo "### Hadolint (${TS} UTC)"
+                    echo "### Hadolint (${CURRENT_TIMESTAMP} UTC)"
                     echo "| Level | Count |"
                     echo "|---|---|"
                     for l in error warning info style; do
@@ -290,11 +290,11 @@ jobs:
               if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/hadolint-${{ env.TS }}.sarif
+                  sarif_file: scan-output/hadolint-${{ env.CURRENT_TIMESTAMP }}.sarif
                   category: hadolint
 
             - name: Gate (fail on error/warning)
               run: |
-                  n=$(jq '[.[] | select(.level=="error" or .level=="warning")] | length' "scan-output/hadolint-${TS}.json")
+                  n=$(jq '[.[] | select(.level=="error" or .level=="warning")] | length' "scan-output/hadolint-${CURRENT_TIMESTAMP}.json")
                   echo "error/warning findings: $n"
                   [ "$n" -eq 0 ]
