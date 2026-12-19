@@ -61,9 +61,9 @@ jobs:
                     done
                   } >> "$GITHUB_STEP_SUMMARY"
 
-            - name: Upload report artifact
+            - name: Upload report artifacts
               if: always()
-              uses: actions/upload-artifact@<pin-sha>
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: semgrep-report
                   path: scan-output/semgrep-*
@@ -137,9 +137,9 @@ jobs:
                     done
                   } >> "$GITHUB_STEP_SUMMARY"
 
-            - name: Upload report artifact
+            - name: Upload report artifacts
               if: always()
-              uses: actions/upload-artifact@<pin-sha>
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: trivy-fs-report
                   path: scan-output/trivy-fs-*
@@ -208,9 +208,9 @@ jobs:
                     echo "| Secrets detected | $n |"
                   } >> "$GITHUB_STEP_SUMMARY"
 
-            - name: Upload report artifact
+            - name: Upload report artifacts
               if: always()
-              uses: actions/upload-artifact@<pin-sha>
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: gitleaks-report
                   path: scan-output/gitleaks-*
@@ -236,28 +236,65 @@ jobs:
             security-events: write
         steps:
             - name: Checkout repository
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
             - name: Get image from cache or pull and cache
-            - uses: ./.github/cached-image
+              uses: ./.github/cached-image
               with:
                   image: hadolint/hadolint:v${{ env.HADOLINT_VERSION }}
 
-            - name: Run Hadolint # hadolint image tag has a v prefix
+            - name: Run Hadolint (full report, no gate) # image tag has a v prefix
               run: |
                   mkdir -p scan-output
-                  docker run --rm -v "$PWD:/src" -w /src \
-                    hadolint/hadolint:v${HADOLINT_VERSION} \
-                    hadolint \
-                      --failure-threshold warning \
-                      --format sarif \
-                      Dockerfile > scan-output/hadolint.sarif
+                  echo "TS=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+                  hadolint() {
+                    docker run --rm -v "$PWD:/src" -w /src \
+                      hadolint/hadolint:v${HADOLINT_VERSION} \
+                      hadolint --no-fail "$@" Dockerfile
+                  }
+                  hadolint --no-color --format tty   > scan-output/hadolint.txt
+                  hadolint --format json             > scan-output/hadolint.json
+                  hadolint --format sarif            > scan-output/hadolint.sarif
+
+            - name: Timestamp reports
+              if: always()
+              run: |
+                  for ext in json sarif txt; do
+                    mv "scan-output/hadolint.${ext}" "scan-output/hadolint-${TS}.${ext}"
+                  done
+
+            - name: Job summary (findings per level)
+              if: always()
+              run: |
+                  f="scan-output/hadolint-${TS}.json"
+                  {
+                    echo "### Hadolint (${TS} UTC)"
+                    echo "| Level | Count |"
+                    echo "|---|---|"
+                    for l in error warning info style; do
+                      n=$(jq --arg l "$l" '[.[] | select(.level==$l)] | length' "$f")
+                      echo "| $l | $n |"
+                    done
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload report artifacts
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: hadolint-report
+                  path: scan-output/hadolint-*
 
             - name: Upload SARIF
               if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/hadolint.sarif
+                  sarif_file: scan-output/hadolint-${{ env.TS }}.sarif
                   category: hadolint
+
+            - name: Gate (fail on error/warning)
+              run: |
+                  n=$(jq '[.[] | select(.level=="error" or .level=="warning")] | length' "scan-output/hadolint-${TS}.json")
+                  echo "error/warning findings: $n"
+                  [ "$n" -eq 0 ]
