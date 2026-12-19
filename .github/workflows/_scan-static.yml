@@ -17,10 +17,11 @@ jobs:
             contents: read
             security-events: write
         steps:
+            - name: Checkout repository
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-
+            - name: Get image from cache or pull and cache
             - uses: ./.github/cached-image
               with:
                   image: semgrep/semgrep:${{ env.SEMGREP_VERSION }}
@@ -52,10 +53,12 @@ jobs:
             contents: read
             security-events: write
         steps:
+            - name: Checkout repository
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
+            - name: Get image from cache or pull and cache
             - uses: ./.github/cached-image
               with:
                   image: aquasec/trivy:${{ env.TRIVY_VERSION }}
@@ -88,6 +91,7 @@ jobs:
             contents: read
             security-events: write
         steps:
+            - name: Checkout repository
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0 # full history, otherwise the scan is useless
@@ -117,10 +121,12 @@ jobs:
             contents: read
             security-events: write
         steps:
+            - name: Checkout repository
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
+            - name: Get image from cache or pull and cache
             - uses: ./.github/cached-image
               with:
                   image: hadolint/hadolint:v${{ env.HADOLINT_VERSION }}
