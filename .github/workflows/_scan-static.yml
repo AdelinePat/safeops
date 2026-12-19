@@ -167,27 +167,66 @@ jobs:
             security-events: write
         steps:
             - name: Checkout repository
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0 # full history, otherwise the scan is useless
                   persist-credentials: false
 
-            - name: Run Gitleaks (full history)
+            - name: Run Gitleaks (full report, no gate)
               run: |
                   mkdir -p scan-output
-                  docker run --rm --user "$(id -u):$(id -g)" \
-                    -v "$PWD:/repo" \
-                    ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION} \
-                    git /repo --redact --verbose \
-                    --report-format sarif \
-                    --report-path /repo/scan-output/gitleaks.sarif
+                  echo "TS=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+                  gitleaks() {
+                    docker run --rm --user "$(id -u):$(id -g)" \
+                      -v "$PWD:/repo" \
+                      ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION} \
+                      git /repo --redact --exit-code 0 "$@"
+                  }
+                  # human-readable console output -> txt
+                  gitleaks --verbose \
+                    --report-format json --report-path /repo/scan-output/gitleaks.json \
+                    2>&1 | tee scan-output/gitleaks.txt
+                  # SARIF for the Security tab
+                  gitleaks \
+                    --report-format sarif --report-path /repo/scan-output/gitleaks.sarif
+
+            - name: Timestamp reports
+              if: always()
+              run: |
+                  for ext in json sarif txt; do
+                    mv "scan-output/gitleaks.${ext}" "scan-output/gitleaks-${TS}.${ext}"
+                  done
+
+            - name: Job summary (leaks found)
+              if: always()
+              run: |
+                  n=$(jq 'length' "scan-output/gitleaks-${TS}.json")
+                  {
+                    echo "### Gitleaks (${TS} UTC)"
+                    echo "| Metric | Count |"
+                    echo "|---|---|"
+                    echo "| Secrets detected | $n |"
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload report artifact
+              if: always()
+              uses: actions/upload-artifact@<pin-sha>
+              with:
+                  name: gitleaks-report
+                  path: scan-output/gitleaks-*
 
             - name: Upload SARIF
               if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/gitleaks.sarif
+                  sarif_file: scan-output/gitleaks-${{ env.TS }}.sarif
                   category: gitleaks
+
+            - name: Gate (fail if any secret found)
+              run: |
+                  n=$(jq 'length' "scan-output/gitleaks-${TS}.json")
+                  echo "Secrets detected: $n"
+                  [ "$n" -eq 0 ]
 
     hadolint:
         runs-on: ubuntu-latest
