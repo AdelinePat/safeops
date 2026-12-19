@@ -33,8 +33,14 @@ jobs:
                   docker run --rm -v "$PWD:/src" -w /src \
                     "semgrep/semgrep:${SEMGREP_VERSION}" \
                     semgrep scan \
-                      --config auto \
+                      --config p/python \
+                      --config p/flask \
+                      --config p/dockerfile \
+                      --config p/github-actions \
+                      --config p/secrets \
+                      --config p/owasp-top-ten \
                       --config ./.semgrep \
+                      --error
                       --sarif-output=scan-output/semgrep.sarif \
                       --json-output=scan-output/semgrep.json \
                       --text-output=scan-output/semgrep.txt \
