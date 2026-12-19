@@ -215,9 +215,6 @@ jobs:
               with:
                   image: hadolint/hadolint:v${{ env.HADOLINT_VERSION }}
 
-            - name: Set report timestamp
-              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
-
             - name: Run Hadolint (full report, no gate) # image tag has a v prefix
               run: |
                   mkdir -p scan-output
@@ -230,43 +227,33 @@ jobs:
                   hadolint --format json             > scan-output/hadolint.json
                   hadolint --format sarif            > scan-output/hadolint.sarif
 
-            - name: Timestamp reports
+            - name: Report
+              id: report
               if: always()
-              run: |
-                  for ext in json sarif txt; do
-                    mv "scan-output/hadolint.${ext}" "scan-output/hadolint-${CURRENT_TIMESTAMP}.${ext}"
-                  done
+              uses: ./.github/scan-report
+              with:
+                  tool: hadolint
+                  formats: "sarif json txt"
 
             - name: Job summary (findings per level)
               if: always()
+              env:
+                  REPORT: ${{ steps.report.outputs.json }}
               run: |
-                  f="scan-output/hadolint-${CURRENT_TIMESTAMP}.json"
                   {
                     echo "### Hadolint (${CURRENT_TIMESTAMP} UTC)"
                     echo "| Level | Count |"
                     echo "|---|---|"
                     for l in error warning info style; do
-                      n=$(jq --arg l "$l" '[.[] | select(.level==$l)] | length' "$f")
+                      n=$(jq --arg l "$l" '[.[] | select(.level==$l)] | length' "$REPORT")
                       echo "| $l | $n |"
                     done
                   } >> "$GITHUB_STEP_SUMMARY"
 
-            - name: Upload report artifacts
-              if: always()
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: hadolint-report
-                  path: scan-output/hadolint-*
-
-            - name: Upload SARIF
-              if: always()
-              uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-              with:
-                  sarif_file: scan-output/hadolint-${{ env.CURRENT_TIMESTAMP }}.sarif
-                  category: hadolint
-
             - name: Gate (fail on error/warning)
+              env: 
+                  REPORT: ${{ steps.report.outputs.json }}
               run: |
-                  n=$(jq '[.[] | select(.level=="error" or .level=="warning")] | length' "scan-output/hadolint-${CURRENT_TIMESTAMP}.json")
+                  n=$(jq '[.[] | select(.level=="error" or .level=="warning")] | length' "$REPORT")
                   echo "error/warning findings: $n"
                   [ "$n" -eq 0 ]
