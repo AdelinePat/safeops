@@ -4,7 +4,7 @@ The tests talk to a running container over HTTP, never to the code directly.
 Each test creates its own users with unique names, so tests do not depend on
 the seeded data or on each other, and the database never needs a reset.
 
-Environment (all set by run.sh):
+Environment (all set by the `tests` service of docker-compose.yaml):
     APP_URL          base URL of the app (default http://127.0.0.1:5001)
     ADMIN_USERNAME   admin account created at startup (default admin)
     ADMIN_PASSWORD   its password; tests that need an admin are skipped without it
@@ -34,7 +34,7 @@ def api():
     try:
         client.get("/")
     except requests.ConnectionError:
-        pytest.exit(f"App not reachable at {APP_URL}: start it first (tests/integration/run.sh does it)", 2)
+        pytest.exit(f"App not reachable at {APP_URL}: start it first (see docs/tests/README.md)", 2)
     return client
 
 
