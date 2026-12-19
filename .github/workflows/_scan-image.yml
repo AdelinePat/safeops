@@ -15,42 +15,88 @@ jobs:
             security-events: write
         steps:
             - name: Checkout repository
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
             - name: Get image from cache or pull and cache
-            - uses: ./.github/cached-image
+              uses: ./.github/cached-image
               with:
                   image: aquasec/trivy:${{ env.TRIVY_VERSION }}
 
             - name: Download the image from artifact
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: vampi-image
 
             - name: Load image
               run: docker load < vampi-ci.tar.gz
 
-            - name: Run Trivy (image)
+            - name: Run Trivy (full report, no gate)
               run: |
                   mkdir -p scan-output
+                  echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+                  # 1. scan once, JSON is the source of truth (socket needed to see vampi:ci)
                   docker run --rm \
                     -v /var/run/docker.sock:/var/run/docker.sock \
                     -v "$PWD:/work" -w /work \
                     aquasec/trivy:${TRIVY_VERSION} \
                     image \
                       --scanners vuln,secret \
-                      --severity CRITICAL \
                       --ignore-unfixed \
-                      --exit-code 1 \
-                      --format sarif \
-                      --output scan-output/trivy-image.sarif \
+                      --format json \
+                      --output scan-output/trivy-image.json \
                       vampi:ci
+                  # 2. derive the other formats (no rescan, no socket needed)
+                  for fmt in sarif table; do
+                    ext=$([ "$fmt" = table ] && echo txt || echo "$fmt")
+                    docker run --rm -v "$PWD:/work" -w /work \
+                      aquasec/trivy:${TRIVY_VERSION} \
+                      convert --format "$fmt" \
+                        --output "scan-output/trivy-image.${ext}" \
+                        scan-output/trivy-image.json
+                  done
+
+            - name: Timestamp reports
+              if: always()
+              run: |
+                  for ext in json sarif txt; do
+                    mv "scan-output/trivy-image.${ext}" "scan-output/trivy-image-${CURRENT_TIMESTAMP}.${ext}"
+                  done
+
+            - name: Job summary (findings per severity)
+              if: always()
+              run: |
+                  f="scan-output/trivy-image-${CURRENT_TIMESTAMP}.json"
+                  {
+                    echo "### Trivy image vampi:ci (${CURRENT_TIMESTAMP} UTC)"
+                    echo "| Severity | Vulnerabilities | Secrets |"
+                    echo "|---|---|---|"
+                    for s in CRITICAL HIGH MEDIUM LOW UNKNOWN; do
+                      v=$(jq --arg s "$s" '[.Results[]?.Vulnerabilities[]? | select(.Severity==$s)] | length' "$f")
+                      x=$(jq --arg s "$s" '[.Results[]?.Secrets[]?         | select(.Severity==$s)] | length' "$f")
+                      echo "| $s | $v | $x |"
+                    done
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload report artifact
+              if: always()
+              uses: actions/upload-artifact@<pin-sha>
+              with:
+                  name: trivy-image-report
+                  path: scan-output/trivy-image-*
 
             - name: Upload SARIF
               if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/trivy-image.sarif
+                  sarif_file: scan-output/trivy-image-${{ env.CURRENT_TIMESTAMP }}.sarif
                   category: trivy-image
+
+            - name: Gate (fail on CRITICAL)
+              run: |
+                  f="scan-output/trivy-image-${CURRENT_TIMESTAMP}.json"
+                  n=$(jq '[.Results[]? | (.Vulnerabilities[]?, .Secrets[]?)
+                           | select(.Severity=="CRITICAL")] | length' "$f")
+                  echo "CRITICAL findings: $n"
+                  [ "$n" -eq 0 ]
