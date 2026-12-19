@@ -40,7 +40,8 @@ books (title + private secret). Only the owner can read a book's secret.
 | `models/`              | SQLAlchemy models: `user_model.py` (User, password hashing, JWT encode/decode, `bearer_info` for Connexion, accounts created from the environment), `books_model.py` (Book, one user has many books) |
 | `database/database.db` | SQLite store for users and books, kept in a Docker volume                                                                                                                                            |
 | `Dockerfile`           | Single-stage build on `python:3.12.16-alpine`, pip removed after install, runs as a non-root user (UID 10001)                                                                                        |
-| `docker-compose.yaml`  | `vampi-secure` (:5001, production) and `vampi-dev` (:5003, development)                                                                                                                              |
+| `docker-compose.yaml`  | `vampi-secure` (:5001, production), `vampi-dev` (:5003, development) and `tests` (integration test runner, `integration` profile)                                                                    |
+| `tests/`               | `integration/`: black-box security regression tests over HTTP; `image/`: checks on the built image. Never copied into the image, see [docs/tests/README.md](docs/tests/README.md)                    |
 
 ## 4. Endpoints
 
@@ -104,7 +105,7 @@ passes the secrets from `.env`.
 
 Done: pre-commit safeguards (Gitleaks, Semgrep), remediation of every finding  
 (none is left open), hardened containerization, and a CI/CD pipeline with static  
-scans, image scan, DAST (ZAP) and integration tests. The accepted risks and the  
+scans, image scan, image tests, DAST (ZAP) and integration tests. The accepted risks and the  
 scanner false positives are listed in section 3 of  
 [`docs/security/SECURITY_AUDIT.md`](docs/security/SECURITY_AUDIT.md).
 
@@ -218,12 +219,19 @@ Stop the containers with `docker compose down`. Add `-v` to also delete the data
 - **Changing the admin password:** editing `ADMIN_PASSWORD` in `.env` does not change an admin account that already exists. Change it through `PUT /users/v1/admin/password` (old password required), or reset the database as above.
 - **Schema changes:** `db.create_all()` does not alter an existing table. After a change of schema (for example the per-user book titles of #38), recreate the volumes with `docker compose down -v`.
 
-### Run the integration tests
+### Run the tests
+
+Integration tests (black-box, over HTTP, against `vampi-secure`). Set `RATE_LIMIT_ENABLED=false` in `.env` first:
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-tests/integration/run.sh
+docker compose up --build tests
 ```
 
-The script builds the image, starts a throwaway container on `127.0.0.1:5011` with random secrets, runs the security regression tests and removes everything. Details in [tests/integration/README.md](docs/tests/README.md).
+Image tests (user, files, healthcheck and pip of the built image), with nothing to install:
+
+```bash
+docker build -t vampi:ci .
+python3 -m unittest discover -s tests/image -v
+```
+
+Both run in CI on every pull request. Details, and the rate-limit test that runs apart, in [docs/tests/README.md](docs/tests/README.md).
