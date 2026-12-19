@@ -18,7 +18,8 @@ How and when the CI pipeline runs the checks below is described in [docs/securit
 | 8   | Vulnerability scan  | Trivy (repository files, built image)             | CI, manual   | Yes (CI)          |
 | 9   | Dockerfile lint     | Hadolint                                          | CI           | Yes               |
 | 10  | DAST                | OWASP ZAP                                         | CI           | Partial (see 10)  |
-| 11  | Integration tests   | pytest, `tests/integration/run.sh`                | Manual       | No (see 11)       |
+| 11  | Integration tests   | pytest (`tests/integration`), Docker Compose      | CI, manual   | Yes (CI)          |
+| 12  | Image tests         | `unittest` + docker CLI (`tests/image`)           | CI, manual   | Yes (CI)          |
 
 Setup: see [CONTRIBUTING.md](CONTRIBUTING.md), section 5. Run every hook on the whole repository with:
 
@@ -26,7 +27,7 @@ Setup: see [CONTRIBUTING.md](CONTRIBUTING.md), section 5. Run every hook on the 
 pre-commit run --all-files
 ```
 
-**Common limitation:** pre-commit hooks run locally. They do nothing if they are not installed, and `--no-verify` skips them. The CI checks (4 and 7 to 10) run on every pull request to `main` and cannot be skipped by the author, see [docs/security/PIPELINE.md](docs/security/PIPELINE.md).
+**Common limitation:** pre-commit hooks run locally. They do nothing if they are not installed, and `--no-verify` skips them. The CI checks (4 and 7 to 12) run on every pull request to `main` and cannot be skipped by the author, see [docs/security/PIPELINE.md](docs/security/PIPELINE.md).
 
 ## 1. File exclusion
 
@@ -80,7 +81,7 @@ pre-commit run --all-files
 
 - **Purpose:** catch bad practices in the Dockerfile (unpinned versions, unneeded layers, missing options) before an image is built from it.
 - **Method and tool:** static lint with Hadolint in CI. Warnings and above fail the job.
-- **Limitations:** checks the Dockerfile only, not the content of the built image (that is mechanism 8). Not available as a pre-commit hook.
+- **Limitations:** checks the Dockerfile only, not the content of the built image (that is mechanisms 8 and 12). Not available as a pre-commit hook.
 
 ## 10. DAST
 
@@ -92,6 +93,12 @@ See [SECURITY_AUDIT](docs/security/SECURITY_AUDIT.md#2-remediations) for more de
 
 ## 11. Integration tests
 
-- **Purpose:** prove that the fixed findings stay fixed (broken authorization, mass assignment, token checks, password policy, hidden debug routes, image hardening), which no scanner checks again.
-- **Method and tool:** black-box pytest suite in [tests/integration](docs/tests/README.md), run against a throwaway container of the built image. One test per finding; a test for an open finding is marked `xfail` with strict mode, so the run turns red the day the fix lands and the mark must be removed.
-- **Limitations:** not in CI yet, so it only runs when someone runs it. Covers the logic visible from outside: password storage, code patterns and dependencies stay with Semgrep, Trivy and review.
+- **Purpose:** prove that the fixed findings stay fixed (broken authorization, mass assignment, token checks, password policy, hidden debug routes, security headers, rate limiting), which no scanner checks again.
+- **Method and tool:** black-box pytest suite in [tests/integration](docs/tests/README.md). The test runner is its own container (`tests` service of `docker-compose.yaml`) and talks over HTTP to `vampi-secure`, which in CI is the image built earlier in the same run. One test per finding, named after it (IT-01 to IT-17). The rate-limit test (IT-13) runs in a second step, against a fresh container with the limiter on.
+- **Limitations:** covers the logic visible from outside only: password storage, code patterns and dependencies stay with Semgrep, Trivy and review. Token revocation (#17, accepted risk) has no test. The main suite runs with the rate limiter off, because it logs in and registers far more than 5 times a minute.
+
+## 12. Image tests
+
+- **Purpose:** prove that the image hardening stays in place: non-root user (#18), no repository data, secrets, tests or database in the image (#19), no pip (#26), a `HEALTHCHECK` (#33). Trivy looks for known CVEs and secrets in the image, Hadolint reads the Dockerfile: neither checks what the built image really contains and runs as.
+- **Method and tool:** four checks (IC-01 to IC-04) in [tests/image](docs/tests/README.md#image-tests), written with `unittest` and the docker CLI. They use the standard library only, so the CI job installs nothing. They inspect the image built earlier in the same run, the one Trivy scans and ZAP attacks.
+- **Limitations:** a fixed list of checks: a new kind of unwanted file must be added to the list by hand. Checks the image, not how it is run (Compose options, published ports, volumes).
