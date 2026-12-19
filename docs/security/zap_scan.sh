@@ -2,7 +2,7 @@
 
 # Step 1: variables
 APP=http://127.0.0.1:5001
-COMPOSE="docker compose -f docker-compose.yaml -f docker-compose.dast.yaml"
+COMPOSE="docker compose -f docker-compose.yml -f docker-compose.dast.yml"
 ZAP_IMAGE=ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
 # Step 2: fresh app with an empty database
 $COMPOSE down -v

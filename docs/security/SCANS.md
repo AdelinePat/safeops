@@ -35,6 +35,7 @@ docker run --rm \
     --output "reports/trivy-${DATE}.txt" \
     .
 ```
+
 ## Trivy (image)
 
 Scans the built Docker image for vulnerabilities and secrets. The filesystem scan above looks at the repository files, this one looks at what is actually inside the image (base image, OS packages, Python dependencies).
@@ -42,6 +43,24 @@ Scans the built Docker image for vulnerabilities and secrets. The filesystem sca
 Output: `scan-output/trivy-image.txt`, not committed.
 
 Same flags as CI: only fixable CRITICAL findings, and a non-zero exit code if any is found.
+
+## Unfixed vulnerabilities (`--ignore-unfixed`)
+
+Both Trivy scans in CI (filesystem and image) use `--ignore-unfixed`. Trivy then
+leaves out every vulnerability whose package has **no patched version available yet**.
+This filter applies to the scan itself, so those findings are missing from the
+report, the job summary counts and the Security tab, and not only from the gate.
+
+**Why we do it:** a failing gate should mean "there is something to fix".
+With an unfixed CVE there is nothing to do except wait for upstream, so
+gating on it would block every PR without giving anyone a way to unblock it.
+
+**The risk we accept:** the reports do not show the full exposure of the
+application. A package with a known, unpatched CVE looks clean in our artifacts.
+This is a documented limit, not a claim that these vulnerabilities do not exist.
+
+**How we keep it visible:** run the scan without the flag to list the
+unfixed findings, and review them when bumping the base image or dependencies:
 
 ```bash
 TRIVY_VERSION=0.77.0
@@ -67,6 +86,14 @@ docker run --rm \
     --output scan-output/trivy-image.txt \
     vampi:ci
 ```
+
+To list only the unfixed ones, check the `Fixed Version` column: it is empty
+for them. For the image scan, use the same command with `image vampi:ci`
+and the Docker socket mounted, as in the section above.
+
+If an unfixed CVE affects a component the application really uses,
+write it down as security debt: the CVE id, the risk for this application,
+and why it cannot be fixed yet (no upstream patch).
 
 To see more than CI blocks on, use `--severity HIGH,CRITICAL`, or remove `--ignore-unfixed` to also list vulnerabilities that have no fix yet.
 
@@ -140,6 +167,7 @@ logs in, and scans every route of `openapi_specs/openapi3.yml` with that
 user's token. Needs Docker Compose, `curl`, `jq` and `openssl`.
 
 Script is written in [zap_scan.sh](./zap_scan.sh) and is executable in bash
+
 ```bash
 chmod +x docs/zap_scan.sh
 ./docs/zap_scan.sh
@@ -156,7 +184,7 @@ app answered. If most codes are 401, the token was not accepted and the scan
 tested nothing: stop and look at the login step.
 
 The app is left running so you can read its logs
-(`docker compose -f docker-compose.yaml -f docker-compose.dast.yaml logs vampi-secure`).
+(`docker compose -f docker-compose.yml -f docker-compose.dast.yml logs vampi-secure`).
 Stop it with the same command and `down -v`.
 
 DAST reports findings but does not fail the CI job yet. Locally, nothing fails either.

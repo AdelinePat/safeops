@@ -6,20 +6,20 @@ How and when the CI pipeline runs the checks below is described in [docs/securit
 
 ## Overview
 
-| #   | Mechanism           | Tool                                              | Runs         | Blocking          |
-| --- | ------------------- | ------------------------------------------------- | ------------ | ----------------- |
-| 1   | File exclusion      | `.gitignore`                                      | `git add`    | Yes               |
-| 2   | `main` protection   | pre-commit (`no-commit-to-branch`), GitHub        | Commit, push | Yes               |
-| 3   | Config validation   | `check-yaml`, `check-json`                        | Commit       | Yes               |
-| 4   | Secret detection    | Gitleaks, `detect-private-key`                    | Commit, CI   | Yes               |
-| 5   | Commit message rule | `conventional-pre-commit`                         | Commit       | Yes               |
-| 6   | Commit hygiene      | `check-merge-conflict`, `check-added-large-files` | Commit       | Yes               |
-| 7   | SAST                | Semgrep + `.semgrep/` rules                       | Commit, CI   | Yes               |
-| 8   | Vulnerability scan  | Trivy (repository files, built image)             | CI, manual   | Yes (CI)          |
-| 9   | Dockerfile lint     | Hadolint                                          | CI           | Yes               |
-| 10  | DAST                | OWASP ZAP                                         | CI           | Partial (see 10)  |
-| 11  | Integration tests   | pytest (`tests/integration`), Docker Compose      | CI, manual   | Yes (CI)          |
-| 12  | Image tests         | `unittest` + docker CLI (`tests/image`)           | CI, manual   | Yes (CI)          |
+| #   | Mechanism           | Tool                                              | Runs         | Blocking         |
+| --- | ------------------- | ------------------------------------------------- | ------------ | ---------------- |
+| 1   | File exclusion      | `.gitignore`                                      | `git add`    | Yes              |
+| 2   | `main` protection   | pre-commit (`no-commit-to-branch`), GitHub        | Commit, push | Yes              |
+| 3   | Config validation   | `check-yaml`, `check-json`                        | Commit       | Yes              |
+| 4   | Secret detection    | Gitleaks, `detect-private-key`                    | Commit, CI   | Yes              |
+| 5   | Commit message rule | `conventional-pre-commit`                         | Commit       | Yes              |
+| 6   | Commit hygiene      | `check-merge-conflict`, `check-added-large-files` | Commit       | Yes              |
+| 7   | SAST                | Semgrep + `.semgrep/` rules                       | Commit, CI   | Yes              |
+| 8   | Vulnerability scan  | Trivy (repository files, built image)             | CI, manual   | Yes (CI)         |
+| 9   | Dockerfile lint     | Hadolint                                          | CI           | Yes              |
+| 10  | DAST                | OWASP ZAP                                         | CI           | Partial (see 10) |
+| 11  | Integration tests   | pytest (`tests/integration`), Docker Compose      | CI, manual   | Yes (CI)         |
+| 12  | Image tests         | `unittest` + docker CLI (`tests/image`)           | CI, manual   | Yes (CI)         |
 
 Setup: see [CONTRIBUTING.md](CONTRIBUTING.md), section 5. Run every hook on the whole repository with:
 
@@ -94,7 +94,7 @@ See [SECURITY_AUDIT](docs/security/SECURITY_AUDIT.md#2-remediations) for more de
 ## 11. Integration tests
 
 - **Purpose:** prove that the fixed findings stay fixed (broken authorization, mass assignment, token checks, password policy, hidden debug routes, security headers, rate limiting), which no scanner checks again.
-- **Method and tool:** black-box pytest suite in [tests/integration](docs/tests/README.md). The test runner is its own container (`tests` service of `docker-compose.yaml`) and talks over HTTP to `vampi-secure`, which in CI is the image built earlier in the same run. One test per finding, named after it (IT-01 to IT-17). The rate-limit test (IT-13) runs in a second step, against a fresh container with the limiter on.
+- **Method and tool:** black-box pytest suite in [tests/integration](docs/tests/README.md). The test runner is its own container (`tests` service of `docker-compose.yml`) and talks over HTTP to `vampi-secure`, which in CI is the image built earlier in the same run. One test per finding, named after it (IT-01 to IT-17). The rate-limit test (IT-13) runs in a second step, against a fresh container with the limiter on.
 - **Limitations:** covers the logic visible from outside only: password storage, code patterns and dependencies stay with Semgrep, Trivy and review. Token revocation (#17, accepted risk) has no test. The main suite runs with the rate limiter off, because it logs in and registers far more than 5 times a minute.
 
 ## 12. Image tests

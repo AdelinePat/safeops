@@ -7,7 +7,7 @@ env:
     # ZAP 2.17.1, "stable" tag, digest pulled 2026-12-13
     ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
     APP_URL: http://127.0.0.1:5001
-    COMPOSE: docker compose -f docker-compose.yaml -f docker-compose.dast.yaml
+    COMPOSE: docker compose -f docker-compose.yml -f docker-compose.dast.yml
     # needed by the app container at startup (it creates the admin account); not used by the scan
     ADMIN_USERNAME: admin
     ADMIN_PASSWORD: admin-password
@@ -21,7 +21,8 @@ jobs:
         permissions:
             contents: read
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
@@ -31,7 +32,8 @@ jobs:
             - name: Pull ZAP image
               run: docker pull "$ZAP_IMAGE"
 
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+            - name: Download the image from artifact
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: vampi-image
 
@@ -95,6 +97,9 @@ jobs:
                   sed "s|__TOKEN__|$TOKEN|" zap/plan.tmpl.yaml > scan-output/plan.yaml
                   chmod a+w scan-output scan-output/*
 
+            - name: Set report timestamp
+              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+
             - name: Run ZAP
               run: |
                   docker run --rm --network container:vampi-secure \
@@ -111,26 +116,41 @@ jobs:
                   $COMPOSE logs vampi-secure | grep -oE '" [0-9]{3}' | sort | uniq -c >> "$GITHUB_STEP_SUMMARY" || true
                   echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-            - name: Add report to the run summary
-              if: always()
-              run: |
-                  if [ -f scan-output/zap-report.md ]; then
-                    cat scan-output/zap-report.md >> "$GITHUB_STEP_SUMMARY"
-                  fi
-
             - name: Remove the rendered plan (it contains the token)
               if: always()
               run: rm -f scan-output/plan.yaml
+
+            - name: Timestamp reports
+              if: always()
+              run: |
+                  for ext in html json md; do
+                    [ -f "scan-output/zap-report.${ext}" ] && \
+                      mv "scan-output/zap-report.${ext}" "scan-output/zap-report-${CURRENT_TIMESTAMP}.${ext}"
+                  done
+                  ls -l scan-output
+
+            - name: Job summary (alerts per risk level)
+              if: always()
+              run: |
+                  f="scan-output/zap-report-${CURRENT_TIMESTAMP}.json"
+                  {
+                    echo "### ZAP (${CURRENT_TIMESTAMP} UTC)"
+                    echo "| Risk | Alert types | Instances |"
+                    echo "|---|---|---|"
+                    for r in "3:High" "2:Medium" "1:Low" "0:Informational"; do
+                      code="${r%%:*}"; name="${r#*:}"
+                      a=$(jq --arg c "$code" '[.site[].alerts[] | select(.riskcode==$c)] | length' "$f")
+                      i=$(jq --arg c "$code" '[.site[].alerts[] | select(.riskcode==$c) | (.count|tonumber)] | add // 0' "$f")
+                      echo "| $name | $a | $i |"
+                    done
+                  } >> "$GITHUB_STEP_SUMMARY"
 
             - name: Upload ZAP reports
               if: always()
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: zap-report
-                  path: |
-                      scan-output/zap-report.html
-                      scan-output/zap-report.json
-                      scan-output/zap-report.md
+                  path: scan-output/zap-report-*
                   retention-days: 14
 
             - name: App logs and cleanup

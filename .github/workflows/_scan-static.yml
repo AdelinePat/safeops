@@ -17,15 +17,20 @@ jobs:
             contents: read
             security-events: write
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
-            - uses: ./.github/cached-image
+            - name: Get image from cache or pull and cache
+              uses: ./.github/cached-image
               with:
                   image: semgrep/semgrep:${{ env.SEMGREP_VERSION }}
 
-            - name: Run Semgrep
+            - name: Set report timestamp
+              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+
+            - name: Run Semgrep (full report, no gate)
               run: |
                   mkdir -p scan-output
                   docker run --rm -v "$PWD:/src" -w /src \
@@ -33,17 +38,50 @@ jobs:
                     semgrep scan \
                       --config auto \
                       --config ./.semgrep \
-                      --severity ERROR \
-                      --error \
-                      --sarif -o scan-output/semgrep.sarif \
+                      --sarif-output=scan-output/semgrep.sarif \
+                      --json-output=scan-output/semgrep.json \
+                      --text-output=scan-output/semgrep.txt \
                       .
 
+            - name: Timestamp reports
+              if: always()
+              run: |
+                  for ext in sarif json txt; do
+                    mv "scan-output/semgrep.${ext}" "scan-output/semgrep-${CURRENT_TIMESTAMP}.${ext}"
+                  done
+
+            - name: Job summary (findings per severity)
+              if: always()
+              run: |
+                  {
+                    echo "### Semgrep (${CURRENT_TIMESTAMP} UTC)"
+                    echo "| Severity | Count |"
+                    echo "|---|---|"
+                    for s in ERROR WARNING INFO; do
+                      n=$(jq --arg s "$s" '[.results[] | select(.extra.severity==$s)] | length' scan-output/semgrep-${CURRENT_TIMESTAMP}.json)
+                      echo "| $s | $n |"
+                    done
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload report artifacts
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: semgrep-report
+                  path: scan-output/semgrep-*
+
             - name: Upload SARIF
-              if: always() # upload even when Semgrep found something and failed the job
+              if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/semgrep.sarif
+                  sarif_file: scan-output/semgrep-${{ env.CURRENT_TIMESTAMP }}.sarif
                   category: semgrep
+
+            - name: Gate (fail on ERROR findings)
+              run: |
+                  n=$(jq '[.results[] | select(.extra.severity=="ERROR")] | length' scan-output/semgrep-${CURRENT_TIMESTAMP}.json)
+                  echo "ERROR-level findings: $n"
+                  [ "$n" -eq 0 ]
 
     trivy-fs:
         runs-on: ubuntu-latest
@@ -52,34 +90,78 @@ jobs:
             contents: read
             security-events: write
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
-            - uses: ./.github/cached-image
+            - name: Get image from cache or pull and cache
+              uses: ./.github/cached-image
               with:
                   image: aquasec/trivy:${{ env.TRIVY_VERSION }}
 
-            - name: Run Trivy (filesystem)
+            - name: Set report timestamp
+              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+
+            - name: Run Trivy (full report, no gate)
               run: |
                   mkdir -p scan-output
-                  docker run --rm -v "$PWD:/src" -w /src \
-                    aquasec/trivy:${TRIVY_VERSION} \
-                    fs \
-                      --scanners vuln,misconfig,secret \
-                      --severity HIGH,CRITICAL \
-                      --ignore-unfixed \
-                      --exit-code 1 \
-                      --format sarif \
-                      --output scan-output/trivy-fs.sarif \
-                      .
+                  trivy() {
+                    docker run --rm -v "$PWD:/src" -w /src \
+                      aquasec/trivy:${TRIVY_VERSION} "$@"
+                  }
+                  # 1. scan once, everything, JSON is the source of truth
+                  trivy fs --scanners vuln,misconfig,secret \
+                    --ignore-unfixed \
+                    --format json --output scan-output/trivy-fs.json .
+                  # 2. derive the other formats from the JSON (no rescan)
+                  trivy convert --format sarif --output scan-output/trivy-fs.sarif scan-output/trivy-fs.json
+                  trivy convert --format table --output scan-output/trivy-fs.txt   scan-output/trivy-fs.json
+
+            - name: Timestamp reports
+              if: always()
+              run: |
+                  for ext in json sarif txt; do
+                    mv "scan-output/trivy-fs.${ext}" "scan-output/trivy-fs-${CURRENT_TIMESTAMP}.${ext}"
+                  done
+
+            - name: Job summary (findings per severity)
+              if: always()
+              run: |
+                  f="scan-output/trivy-fs-${CURRENT_TIMESTAMP}.json"
+                  {
+                    echo "### Trivy fs (${CURRENT_TIMESTAMP} UTC)"
+                    echo "| Severity | Vulnerabilities | Misconfigurations | Secrets |"
+                    echo "|---|---|---|---|"
+                    for s in CRITICAL HIGH MEDIUM LOW UNKNOWN; do
+                      v=$(jq --arg s "$s" '[.Results[]?.Vulnerabilities[]?    | select(.Severity==$s)] | length' "$f")
+                      m=$(jq --arg s "$s" '[.Results[]?.Misconfigurations[]? | select(.Severity==$s)] | length' "$f")
+                      x=$(jq --arg s "$s" '[.Results[]?.Secrets[]?           | select(.Severity==$s)] | length' "$f")
+                      echo "| $s | $v | $m | $x |"
+                    done
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload report artifacts
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: trivy-fs-report
+                  path: scan-output/trivy-fs-*
 
             - name: Upload SARIF
               if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/trivy-fs.sarif
+                  sarif_file: scan-output/trivy-fs-${{ env.CURRENT_TIMESTAMP }}.sarif
                   category: trivy-fs
+
+            - name: Gate (fail on HIGH/CRITICAL)
+              run: |
+                  f="scan-output/trivy-fs-${CURRENT_TIMESTAMP}.json"
+                  n=$(jq '[.Results[]? | (.Vulnerabilities[]?, .Misconfigurations[]?, .Secrets[]?)
+                           | select(.Severity=="HIGH" or .Severity=="CRITICAL")] | length' "$f")
+                  echo "HIGH/CRITICAL findings: $n"
+                  [ "$n" -eq 0 ]
 
     gitleaks:
         runs-on: ubuntu-latest
@@ -88,27 +170,69 @@ jobs:
             contents: read
             security-events: write
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0 # full history, otherwise the scan is useless
                   persist-credentials: false
 
-            - name: Run Gitleaks (full history)
+            - name: Set report timestamp
+              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+
+            - name: Run Gitleaks (full report, no gate)
               run: |
                   mkdir -p scan-output
-                  docker run --rm --user "$(id -u):$(id -g)" \
-                    -v "$PWD:/repo" \
-                    ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION} \
-                    git /repo --redact --verbose \
-                    --report-format sarif \
-                    --report-path /repo/scan-output/gitleaks.sarif
+                  gitleaks() {
+                    docker run --rm --user "$(id -u):$(id -g)" \
+                      -v "$PWD:/repo" \
+                      ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION} \
+                      git /repo --redact --exit-code 0 "$@"
+                  }
+                  # human-readable console output -> txt
+                  gitleaks --verbose \
+                    --report-format json --report-path /repo/scan-output/gitleaks.json \
+                    2>&1 | tee scan-output/gitleaks.txt
+                  # SARIF for the Security tab
+                  gitleaks \
+                    --report-format sarif --report-path /repo/scan-output/gitleaks.sarif
+
+            - name: Timestamp reports
+              if: always()
+              run: |
+                  for ext in json sarif txt; do
+                    mv "scan-output/gitleaks.${ext}" "scan-output/gitleaks-${CURRENT_TIMESTAMP}.${ext}"
+                  done
+
+            - name: Job summary (leaks found)
+              if: always()
+              run: |
+                  n=$(jq 'length' "scan-output/gitleaks-${CURRENT_TIMESTAMP}.json")
+                  {
+                    echo "### Gitleaks (${CURRENT_TIMESTAMP} UTC)"
+                    echo "| Metric | Count |"
+                    echo "|---|---|"
+                    echo "| Secrets detected | $n |"
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload report artifacts
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: gitleaks-report
+                  path: scan-output/gitleaks-*
 
             - name: Upload SARIF
               if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/gitleaks.sarif
+                  sarif_file: scan-output/gitleaks-${{ env.CURRENT_TIMESTAMP }}.sarif
                   category: gitleaks
+
+            - name: Gate (fail if any secret found)
+              run: |
+                  n=$(jq 'length' "scan-output/gitleaks-${CURRENT_TIMESTAMP}.json")
+                  echo "Secrets detected: $n"
+                  [ "$n" -eq 0 ]
 
     hadolint:
         runs-on: ubuntu-latest
@@ -117,27 +241,68 @@ jobs:
             contents: read
             security-events: write
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
-            - uses: ./.github/cached-image
+            - name: Get image from cache or pull and cache
+              uses: ./.github/cached-image
               with:
                   image: hadolint/hadolint:v${{ env.HADOLINT_VERSION }}
 
-            - name: Run Hadolint # hadolint image tag has a v prefix
+            - name: Set report timestamp
+              run: echo "CURRENT_TIMESTAMP=$(date -u +%Y-%m-%d_%H_%M)" >> "$GITHUB_ENV"
+
+            - name: Run Hadolint (full report, no gate) # image tag has a v prefix
               run: |
                   mkdir -p scan-output
-                  docker run --rm -v "$PWD:/src" -w /src \
-                    hadolint/hadolint:v${HADOLINT_VERSION} \
-                    hadolint \
-                      --failure-threshold warning \
-                      --format sarif \
-                      Dockerfile > scan-output/hadolint.sarif
+                  hadolint() {
+                    docker run --rm -v "$PWD:/src" -w /src \
+                      hadolint/hadolint:v${HADOLINT_VERSION} \
+                      hadolint --no-fail "$@" Dockerfile
+                  }
+                  hadolint --no-color --format tty   > scan-output/hadolint.txt
+                  hadolint --format json             > scan-output/hadolint.json
+                  hadolint --format sarif            > scan-output/hadolint.sarif
+
+            - name: Timestamp reports
+              if: always()
+              run: |
+                  for ext in json sarif txt; do
+                    mv "scan-output/hadolint.${ext}" "scan-output/hadolint-${CURRENT_TIMESTAMP}.${ext}"
+                  done
+
+            - name: Job summary (findings per level)
+              if: always()
+              run: |
+                  f="scan-output/hadolint-${CURRENT_TIMESTAMP}.json"
+                  {
+                    echo "### Hadolint (${CURRENT_TIMESTAMP} UTC)"
+                    echo "| Level | Count |"
+                    echo "|---|---|"
+                    for l in error warning info style; do
+                      n=$(jq --arg l "$l" '[.[] | select(.level==$l)] | length' "$f")
+                      echo "| $l | $n |"
+                    done
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload report artifacts
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: hadolint-report
+                  path: scan-output/hadolint-*
 
             - name: Upload SARIF
               if: always()
               uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
               with:
-                  sarif_file: scan-output/hadolint.sarif
+                  sarif_file: scan-output/hadolint-${{ env.CURRENT_TIMESTAMP }}.sarif
                   category: hadolint
+
+            - name: Gate (fail on error/warning)
+              run: |
+                  n=$(jq '[.[] | select(.level=="error" or .level=="warning")] | length' "scan-output/hadolint-${CURRENT_TIMESTAMP}.json")
+                  echo "error/warning findings: $n"
+                  [ "$n" -eq 0 ]

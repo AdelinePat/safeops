@@ -1,5 +1,15 @@
-[allowlist]
+[extend]
+useDefault = true
+
+[[allowlists]]
 description = "Ignore local environment files"
 paths = [
     '''(^|/)\.env$''',
+]
+
+[[allowlists]]
+description = "Fake passwords used in integration tests against a throwaway container"
+targetRules = ["generic-api-key"]
+paths = [
+    '''tests/integration/test_users\.py''',
 ]
