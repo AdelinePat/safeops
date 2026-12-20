@@ -4,8 +4,6 @@ on:
     workflow_call:
 
 env:
-    # ZAP 2.17.1, "stable" tag, digest pulled 2026-12-13
-    ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
     APP_URL: http://127.0.0.1:5001
     COMPOSE: docker compose -f docker-compose.yml -f docker-compose.dast.yml
     # needed by the app container at startup (it creates the admin account); not used by the scan
@@ -16,6 +14,7 @@ env:
 
 jobs:
     zap:
+        name: DAST scan with ZAP
         runs-on: ubuntu-latest
         timeout-minutes: ${{ fromJSON(vars.CI_MAX_TIMEOUT) }}
         permissions:
@@ -25,6 +24,9 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+            
+            - name: Load tool versions
+              run: cat .github/versions.env >> "$GITHUB_ENV"
 
             - name: Generate a throwaway SECRET_KEY
               run: echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"

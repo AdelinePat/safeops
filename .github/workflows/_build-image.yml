@@ -3,11 +3,9 @@ name: build-image
 on:
     workflow_call:
 
-env:
-    PYTHON_IMAGE: python:3.12.16-alpine # same as the one in Dockerfile FROM line
-
 jobs:
     build:
+        name: Build VAmPI image
         runs-on: ubuntu-latest
         timeout-minutes: ${{ fromJSON(vars.CI_MAX_TIMEOUT) }}
         permissions:
@@ -17,6 +15,9 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+    
+            - name: Load tool versions
+              run: cat .github/versions.env >> "$GITHUB_ENV"
 
             - name: Get image from cache or pull and cache
               uses: ./.github/cached-image

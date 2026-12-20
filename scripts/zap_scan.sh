@@ -1,9 +1,12 @@
-#!/usr/bin/bash
+#!/usr/bin/env bash
+
+# Run from the repo root, whatever directory the script is launched from
+cd "$(git rev-parse --show-toplevel)"
 
 # Step 1: variables
+source .github/versions.env   # provides ZAP_IMAGE (and the other pinned versions)
 APP=http://127.0.0.1:5001
 COMPOSE="docker compose -f docker-compose.yml -f docker-compose.dast.yml"
-ZAP_IMAGE=ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
 # Step 2: fresh app with an empty database
 $COMPOSE down -v
 $COMPOSE up -d --build vampi-secure
@@ -42,7 +45,7 @@ chmod a+w scan-output scan-output/*
 docker run --rm --network container:vampi-secure \
   -v "$PWD/scan-output:/zap/wrk:rw" \
   -v "$PWD/openapi_specs/openapi3.yml:/zap/spec/openapi3.yml:ro" \
-  $ZAP_IMAGE \
+  "$ZAP_IMAGE" \
   zap.sh -cmd -autorun /zap/wrk/plan.yaml
 
 # AFTER the scan: read the results

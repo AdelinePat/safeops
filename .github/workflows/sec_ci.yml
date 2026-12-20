@@ -12,6 +12,7 @@ permissions:
 
 jobs:
     static:
+        name: SAST
         if: vars.SAFEOPS_CI_ENABLED == 'true'
         permissions:
             contents: read
@@ -19,18 +20,21 @@ jobs:
         uses: ./.github/workflows/_scan-static.yml
 
     build:
+        name: Build
         if: vars.SAFEOPS_CI_ENABLED == 'true'
         permissions:
             contents: read
         uses: ./.github/workflows/_build-image.yml
 
     integration:
+        name: Tests
         needs: build
         permissions:
             contents: read
         uses: ./.github/workflows/_integration-tests.yml
 
     image-scan:
+        name: Image scan
         needs: build
         permissions:
             contents: read
@@ -38,12 +42,14 @@ jobs:
         uses: ./.github/workflows/_scan-image.yml
 
     image-tests:
+        name: Image tests
         needs: build
         permissions:
             contents: read
         uses: ./.github/workflows/_image-tests.yml
 
     dast:
+        name: DAST
         needs: build
         permissions:
             contents: read

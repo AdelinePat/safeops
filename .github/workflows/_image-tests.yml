@@ -5,6 +5,7 @@ on:
 
 jobs:
     image-tests:
+        name: Image security tests
         runs-on: ubuntu-latest
         timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
