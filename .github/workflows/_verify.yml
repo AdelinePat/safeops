@@ -15,6 +15,7 @@ jobs:
         timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
             packages: read
+            attestations: read
         steps:
             - name: Install cosign
               uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -46,6 +47,12 @@ jobs:
                     --certificate-identity "$IDENTITY" \
                     --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
                     > /dev/null
+
+            - name: Verify build provenance
+              env:
+                  IMAGE: ${{ inputs.image }}
+                  GH_TOKEN: ${{ github.token }}
+              run: gh attestation verify "oci://$IMAGE" --repo "$GITHUB_REPOSITORY"
 
             - name: Summary
               env:

@@ -7,18 +7,26 @@ permissions:
     contents: read
 
 jobs:
-    #   scan:
-    #     name: Image scan (release)
-    #     permissions:
-    #         contents: read
-    #         security-events: write
-    #     uses: ./.github/workflows/_scan-image.yml
-    #     with:
-    #         report-name: trivy-image-cd
+    guard:
+        name: Release guard
+        runs-on: ubuntu-latest
+        timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Tagged commit must be on main
+              if: startsWith(github.ref, 'refs/tags/')
+              run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
     publish:
-        # needs: scan
         name: Publish to GHCR
+        needs: [guard]
         permissions:
             contents: read
             packages: write
@@ -45,11 +53,34 @@ jobs:
         with:
             image: ${{ needs.publish.outputs.image }}
 
+    provenance:
+        name: Provenance
+        needs: publish
+        permissions:
+            contents: read
+            packages: write
+            id-token: write
+            attestations: write
+        uses: ./.github/workflows/_provenance.yml
+        with:
+            image: ${{ needs.publish.outputs.image }}
+
     verify:
         name: Verify
-        needs: [publish, sign, sbom]
+        needs: [publish, sign, sbom, provenance]
         permissions:
             packages: read
+            attestations: read
         uses: ./.github/workflows/_verify.yml
+        with:
+            image: ${{ needs.publish.outputs.image }}
+    
+    tag:
+        name: Release tags
+        needs: [publish, verify]
+        if: startsWith(github.ref, 'refs/tags/v')
+        permissions:
+            packages: write
+        uses: ./.github/workflows/_tag.yml
         with:
             image: ${{ needs.publish.outputs.image }}
