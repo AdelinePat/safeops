@@ -67,7 +67,14 @@ A blocking gate must mean **"something can be fixed now"**. Everything else is s
 | Tests                     | image + integration | any failing test           | A failing test is a regression of a fixed finding                   |
 | DAST                      | ZAP                 | setup or scan failure only | Findings are reported; which ones should block is not decided yet   |
 
-**Why the image gate is CRITICAL only.** The Python base image is the latest we can use. It still ships HIGH vulnerabilities, and moving past it means upgrading the whole stack and rewriting the application, which is out of scope. Blocking on HIGH would fail every run with nothing to fix. The HIGH findings stay in the reports and are listed as accepted risks in [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md#3-false-positives-and-accepted-risks).
+**Why the image gate is CRITICAL only.** The image contains the base image's OS
+packages. Most findings there are fixed by updating packages, and we do it. Some can
+only be fixed by moving to a newer base image, which means upgrading the whole stack
+and rewriting the application: out of scope. A HIGH gate could then fail every run
+with no fix we can apply, so only CRITICAL blocks. HIGH findings are still reported on
+every run and are fixed whenever a package update is enough. When it is not, they are
+recorded with a reason and an expiry date in
+[SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md#3-false-positives-and-accepted-risks).
 
 ### 2.3 Unfixed vulnerabilities
 
