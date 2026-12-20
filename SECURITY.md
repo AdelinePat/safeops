@@ -68,12 +68,12 @@ A blocking gate must mean **"something can be fixed now"**. Everything else is s
 | DAST                      | ZAP                 | setup or scan failure only | Findings are reported; which ones should block is not decided yet   |
 
 **Why the image gate is CRITICAL only.** The image contains the base image's OS
-packages. Most findings there are fixed by updating packages, and we do it. Some can
-only be fixed by moving to a newer base image, which means upgrading the whole stack
-and rewriting the application: out of scope. A HIGH gate could then fail every run
-with no fix we can apply, so only CRITICAL blocks. HIGH findings are still reported on
-every run and are fixed whenever a package update is enough. When it is not, they are
-recorded with a reason and an expiry date in
+packages, which we do not control: a fix often only appears when the base image is
+rebuilt upstream. The base image is pinned by digest, so builds are reproducible, and
+updating it is a deliberate `chore/` PR. A HIGH gate could fail every run while we wait
+for that rebuild, so only CRITICAL blocks. HIGH findings are reported on every run and
+fixed by bumping the base digest. If no newer base exists yet, they are recorded with a
+reason and an expiry date in
 [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md#3-false-positives-and-accepted-risks).
 
 ### 2.3 Unfixed vulnerabilities

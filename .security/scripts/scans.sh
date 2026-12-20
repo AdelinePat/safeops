@@ -26,7 +26,11 @@ function trivy_image() {
     mkdir -p scan-output
 
     # 1. Build the image (same tag as in CI)
-    docker build -t vampi:ci .
+    # docker build -t vampi:ci .
+    docker build \
+    --platform linux/amd64 \
+    --no-cache \
+    -t vampi:ci .
 
     # 2. Scan it. The Docker socket lets Trivy read the local image.
     docker run --rm \
@@ -91,6 +95,12 @@ function actionlint() {
     docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:${ACTIONLINT_VERSION}
 }
 
+function check_versions() {
+    chmod +x ./.security/scripts/check-versions.sh
+    ./.security/scripts/check-versions.sh
+}
+
+
 show_help() {
     cat << EOF
 Security Scan Runner
@@ -119,6 +129,8 @@ AVAILABLE COMMANDS:
                     against the API using OWASP ZAP.
 
     actionlint      Validate GitHub Actions workflow files.
+
+    check-versions   Check duplicate declaration of tool versions
 
     all             Run all available security scans.
 
@@ -174,6 +186,9 @@ case "$SCAN" in
         ;;
     actionlint)
         actionlint
+        ;;
+    check-versions)
+        check_versions
         ;;
     all)
         trivy_fs
