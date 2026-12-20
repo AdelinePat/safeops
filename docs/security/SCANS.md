@@ -1,11 +1,11 @@
 # Scan commands
 
-All local security scans are available through `scripts/scans.sh`.
+All local security scans are available through `.security/scripts/scans.sh`.
 
 Each tool runs in Docker, so nothing needs to be installed except Docker (and the additional utilities required by ZAP). Run commands from the repository root.
 
 ```bash
-./scripts/scans.sh <command>
+./.security/scripts/scans.sh <command>
 ```
 
 Run the relevant scan before and after each fix, so a PR can show its effect.
@@ -32,7 +32,7 @@ Scans repository files for:
 **Command:**
 
 ```bash
-./scripts/scans.sh trivy
+./.security/scripts/scans.sh trivy
 ```
 
 **Output:** `reports/trivy-YYYY-MM-DD_HH-MM.txt` (committed deliverable).
@@ -44,7 +44,7 @@ Scans the built Docker image for vulnerabilities and secrets. Unlike the filesys
 **Command:**
 
 ```bash
-./scripts/scans.sh trivy-image
+./.security/scripts/scans.sh trivy-image
 ```
 
 **Output:** `scan-output/trivy-image.txt` (not committed).
@@ -62,8 +62,8 @@ Both Trivy scans in CI (filesystem and image) use `--ignore-unfixed`. Trivy ther
 **How we keep it visible:** use the following commands to list vulnerabilities that CI excludes:
 
 ```bash
-./scripts/scans.sh trivy-unfixed
-./scripts/scans.sh trivy-image-unfixed
+./.security/scripts/scans.sh trivy-unfixed
+./.security/scripts/scans.sh trivy-image-unfixed
 ```
 
 Review these findings when updating the base image or dependencies.
@@ -81,12 +81,12 @@ Static Application Security Testing. Analyzes source code for security issues us
 **Command:**
 
 ```bash
-./scripts/scans.sh semgrep
+./.security/scripts/scans.sh semgrep
 ```
 
 **Output:** `scan-output/semgrep.sarif` (not committed).
 
-Custom rules can be added to `.semgrep`.
+Custom rules can be added to `.security/.semgrep`.
 
 ### Gitleaks (secrets)
 
@@ -95,13 +95,13 @@ Scans for accidentally committed secrets.
 **Working tree scan:**
 
 ```bash
-./scripts/scans.sh gitleaks
+./.security/scripts/scans.sh gitleaks
 ```
 
 **Full Git history scan:**
 
 ```bash
-./scripts/scans.sh gitleaks-history
+./.security/scripts/scans.sh gitleaks-history
 ```
 
 **Outputs:**
@@ -120,7 +120,7 @@ Checks Dockerfiles for common mistakes and best practices.
 **Command:**
 
 ```bash
-./scripts/scans.sh hadolint
+./.security/scripts/scans.sh hadolint
 ```
 
 Available once a Dockerfile exists. Uses the warning failure threshold.
@@ -134,7 +134,7 @@ Starts the application with an empty database, registers a normal user (`name1`)
 **Command:**
 
 ```bash
-./scripts/scans.sh zap
+./.security/scripts/scans.sh zap
 ```
 
 **Requirements:** Docker, Docker Compose, `curl`, `jq` and `openssl`.
@@ -147,7 +147,7 @@ Starts the application with an empty database, registers a normal user (`name1`)
 
 Reports are not committed.
 
-The scan plan is `zap/plan.tmpl.yaml`. The script and CI both fill in the token and run it, so local and pipeline scans use the same plan.
+The scan plan is `./securityzap/plan.tmpl.yaml`. The script and CI both fill in the token and run it, so local and pipeline scans use the same plan.
 
 The script prints the alerts and HTTP status codes returned by the application after the scan.
 
@@ -156,13 +156,13 @@ If most HTTP codes are 401, the token was not accepted and the scan did not prop
 The application is left running so you can inspect its logs:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dast.yml logs vampi-secure
+docker compose -f docker-compose.yml -f .security/docker-compose.dast.yml logs vampi-secure
 ```
 
 Stop the application and remove its database with:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dast.yml down -v
+docker compose -f docker-compose.yml -f .security/docker-compose.dast.yml down -v
 ```
 
 DAST reports findings but does not fail the CI job yet. Locally, findings do not automatically fail the scan either.
@@ -174,7 +174,7 @@ Checks GitHub Actions workflow syntax.
 **Command:**
 
 ```bash
-./scripts/scans.sh actionlint
+./.security/scripts/scans.sh actionlint
 ```
 
 Local only.
@@ -192,11 +192,11 @@ To update a tool version, edit `versions.env` and update any other references th
 ## Running all scans
 
 ```bash
-./scripts/scans.sh all
+./.security/scripts/scans.sh all
 ```
 
 For available commands and usage:
 
 ```bash
-./scripts/scans.sh help
+./.security/scripts/scans.sh help
 ```

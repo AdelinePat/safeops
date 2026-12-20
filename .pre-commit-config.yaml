@@ -2,52 +2,69 @@ default_install_hook_types: [pre-commit, commit-msg]
 default_stages: [pre-commit]
 
 repos:
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0   # run `pre-commit autoupdate` to get the latest
-    hooks:
-      - id: no-commit-to-branch
-        args: [--branch, main]
-      
-      # Check format and file quality
-      - id: check-yaml
-        args: [--allow-multiple-documents]
-      - id: check-json
+    - repo: https://github.com/pre-commit/pre-commit-hooks
+      rev: v6.0.0 # run `pre-commit autoupdate` to get the latest
+      hooks:
+          - id: no-commit-to-branch
+            args: [--branch, main]
 
-      # Check for any private key in repo (SSH, PEM)
-      - id: detect-private-key
-      
-      # Scans staged files for leftover conflict markers
-      - id: check-merge-conflict
+          # Check format and file quality
+          - id: check-yaml
+            args: [--allow-multiple-documents]
+          - id: check-json
 
-      # Refuses to commit files above a size limit (500 KB by default)
-      - id: check-added-large-files
+          # Check for any private key in repo (SSH, PEM)
+          - id: detect-private-key
 
-  - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.30.1  # same: autoupdate
-    hooks:
-      - id: gitleaks
-        name: Detect hardcoded secrets (working tree)
-        entry: gitleaks dir . --redact --verbose --config=.gitleaks.toml
-        pass_filenames: false
+          # Scans staged files for leftover conflict markers
+          - id: check-merge-conflict
 
-  - repo: https://github.com/compilerla/conventional-pre-commit
-    rev: v4.5.0   # same: autoupdate
-    hooks:
-      - id: conventional-pre-commit
-        stages: [commit-msg]
-        args: [feat, fix, docs, ci, chore, refactor, test]
-        
-  - repo: https://github.com/semgrep/semgrep
-    rev: v1.188.0
-    hooks:
-      - id: semgrep
-        args: [--config, p/python, --config, p/dockerfile, --config, p/github-actions,--config, p/secrets,--config, p/owasp-top-ten,--config, ./.semgrep, --severity, ERROR, --error]
-  
-  - repo: local
-    hooks:
-      - id: check-tool-versions
-        name: Check pinned tool versions match .github/versions.env
-        entry: bash scripts/check-versions.sh
-        language: system
-        pass_filenames: false
-        files: ^(\.github/versions\.env|\.pre-commit-config\.yaml|Dockerfile|tests/integration/Dockerfile|docs/.*|\.github/.*\.ya?ml)$
+          # Refuses to commit files above a size limit (500 KB by default)
+          - id: check-added-large-files
+
+    - repo: https://github.com/gitleaks/gitleaks
+      rev: v8.30.1 # same: autoupdate
+      hooks:
+          - id: gitleaks
+            name: Detect hardcoded secrets (working tree)
+            entry: gitleaks dir . --redact --verbose --config=.security/.gitleaks.toml
+            pass_filenames: false
+
+    - repo: https://github.com/compilerla/conventional-pre-commit
+      rev: v4.5.0 # same: autoupdate
+      hooks:
+          - id: conventional-pre-commit
+            stages: [commit-msg]
+            args: [feat, fix, docs, ci, chore, refactor, test]
+
+    - repo: https://github.com/semgrep/semgrep
+      rev: v1.188.0
+      hooks:
+          - id: semgrep
+            args:
+                [
+                    --config,
+                    p/python,
+                    --config,
+                    p/dockerfile,
+                    --config,
+                    p/github-actions,
+                    --config,
+                    p/secrets,
+                    --config,
+                    p/owasp-top-ten,
+                    --config,
+                    ./.security/.semgrep,
+                    --severity,
+                    ERROR,
+                    --error,
+                ]
+
+    - repo: local
+      hooks:
+          - id: check-tool-versions
+            name: Check pinned tool versions match .github/versions.env
+            entry: bash .security/scripts/check-versions.sh
+            language: system
+            pass_filenames: false
+            files: ^(\.github/versions\.env|\.pre-commit-config\.yaml|Dockerfile|tests/integration/Dockerfile|docs/.*|\.github/.*\.ya?ml)$

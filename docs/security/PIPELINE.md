@@ -57,7 +57,7 @@ Since `main` only receives merged PRs, the run on `main` is not a second review.
 
 | Job           | Tool                            | Scope                                | Fails the job when                                                           |
 | ------------- | ------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------- |
-| `semgrep`     | Semgrep + `.semgrep/` rules     | Source code, Dockerfile, workflows   | a finding of severity ERROR (but see the limitation on `--error` in section 5) |
+| `semgrep`     | Semgrep + `.security/.semgrep/` rules     | Source code, Dockerfile, workflows   | a finding of severity ERROR (but see the limitation on `--error` in section 5) |
 | `trivy-fs`    | Trivy (vuln, misconfig, secret) | Repository files                     | a fixable HIGH or CRITICAL finding                                           |
 | `gitleaks`    | Gitleaks                        | Full git history                     | any leak found                                                               |
 | `hadolint`    | Hadolint                        | Dockerfile                           | a warning or worse                                                           |
@@ -146,12 +146,12 @@ These thresholds are the CI ones. The commands in [SCANS.md](SCANS.md) are for l
 
 **How it works:**
 
-1. The workflow downloads and loads the image produced by `build`, then starts `vampi-secure` with `docker-compose.dast.yml` and `--no-build`. That override file uses the CI image, sets a longer token lifetime (`tokentimetolive: 3600`) and turns the rate limiter off, because ZAP would otherwise get mostly `429` responses and stop testing what is behind them. Production and dev keep the limiter on (#13).
+1. The workflow downloads and loads the image produced by `build`, then starts `vampi-secure` with `.security/docker-compose.dast.yml` and `--no-build`. That override file uses the CI image, sets a longer token lifetime (`tokentimetolive: 3600`) and turns the rate limiter off, because ZAP would otherwise get mostly `429` responses and stop testing what is behind them. Production and dev keep the limiter on (#13).
 2. It waits for the application to respond before preparing the scan.
 3. It registers a dedicated scan account (`name1`) with a randomly generated password, then logs in to obtain an authentication token.
 4. It checks the token against `GET /me`. If the request is not accepted with HTTP 200, the job stops rather than silently running an unauthenticated scan.
 5. It creates a book using the scan user's token so that the scan has an authenticated resource to discover and exercise.
-6. It renders the ZAP plan from `zap/plan.tmpl.yaml`, substituting the token, and runs `zap.sh -cmd -autorun`.
+6. It renders the ZAP plan from `.security/zap/plan.tmpl.yaml`, substituting the token, and runs `zap.sh -cmd -autorun`.
 7. It adds two things to the run summary: the number of alert types and instances per ZAP risk level, and the HTTP status codes the app answered (a wall of 401 means the scan tested nothing). It uploads the HTML, JSON and Markdown reports as a 14-day artifact, and cleans up the rendered plan and the Compose environment.
 
 **Security controls:**
@@ -223,7 +223,7 @@ The names above are the ones shown in the job graph of a run in the Actions tab.
 - **CD is not implemented.** Planned: `sec_cd.yml`, triggered by a version tag (`v*.*.*`) pushed on a commit of `main`, which checks that CI passed on that commit, builds and scans the image, publishes it to GHCR, generates the SBOM, signs the image keylessly with Cosign, attests the provenance, verifies the signature, and creates the release. See the CD section once it is written.
 - **The Semgrep `--error` flag is stricter than the documented gate.** The scan step runs `semgrep scan --error`, which exits non-zero on any finding, whatever its severity. A WARNING-level finding therefore fails the scan step before the "fail on ERROR" gate step is reached. Either drop `--error` so the gate step decides, or document "any finding fails" as the policy.
 - **DAST findings are reported, but they do not fail the job.** The workflow fails when the app or authentication setup fails, or when ZAP cannot complete. A successful run is not proof that the API has no vulnerabilities. Findings are in the ZAP reports and the run summary. Which ZAP rules or risk levels should fail the build is a separate policy decision (see [SECURITY_TESTING_TODO.md](SECURITY_TESTING_TODO.md)).
-- **DAST coverage depends on the plan and OpenAPI specification.** Authenticated scanning exercises the API operations represented in the specification and configured in `zap/plan.tmpl.yaml`; it does not guarantee coverage of every application path or user role.
+- **DAST coverage depends on the plan and OpenAPI specification.** Authenticated scanning exercises the API operations represented in the specification and configured in `.security/zap/plan.tmpl.yaml`; it does not guarantee coverage of every application path or user role.
 - **The scan uses one normal user account.** It does not establish coverage for administrator-only functionality or authorization differences between multiple roles.
 - **`--ignore-unfixed` hides findings.** Both Trivy scans leave out vulnerabilities with no patched version. This is documented in [SCANS.md](SCANS.md); the reports do not show the full exposure.
 - **No scan on pushes to feature branches** (D1). Revisit if the team grows.

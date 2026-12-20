@@ -11,7 +11,7 @@
 #      versions.env
 #
 # Exit codes: 0 = all consistent, 1 = mismatch found, 2 = script/setup error.
-# Usage: bash scripts/check-versions.sh   (from anywhere inside the repo)
+# Usage: bash .security/scripts/check-versions.sh   (from anywhere inside the repo)
 
 set -euo pipefail
 
@@ -134,7 +134,7 @@ sweep() {
     else
       fail "$file:$lineno has $ref (expected $expected)"
     fi
-  done < <(git grep -noE "$regex" -- . ':!.github/versions.env' ':!scripts/check-versions.sh' || true)
+  done < <(git grep -noE "$regex" -- . ':!.github/versions.env' ':!.security/scripts/check-versions.sh' || true)
   [ "$found" -eq 1 ] && return 0
   echo "  ok    no literal $label reference outside versions.env"
 }
@@ -149,7 +149,7 @@ sweep "zap"      'ghcr\.io/zaproxy/zaproxy@sha256:[0-9a-f]{64}'    "$ZAP_IMAGE"
 # ---------------------------------------------------------------------------
 echo "4. No second definition of a pinned version"
 stray=$(git grep -nE '\b(SEMGREP|TRIVY|GITLEAKS|HADOLINT)_VERSION[[:space:]]*[=:][[:space:]]*[^[:space:]$]|\b(ZAP|PYTHON)_IMAGE[[:space:]]*[=:][[:space:]]*[^[:space:]$]' \
-  -- . ':!.github/versions.env' ':!scripts/check-versions.sh' || true)
+  -- . ':!.github/versions.env' ':!.security/scripts/check-versions.sh' || true)
 if [ -n "$stray" ]; then
   while IFS= read -r line; do
     fail "defined outside versions.env: $line"

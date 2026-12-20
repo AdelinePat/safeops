@@ -43,7 +43,7 @@ jobs:
                     "aquasec/trivy:${TRIVY_VERSION}" \
                     image \
                       --scanners vuln,secret \
-                      --ignorefile .trivyignore.yaml \
+                      --ignorefile .security/.trivyignore.yaml \
                       --ignore-unfixed \
                       --format json \
                       --output scan-output/trivy-image.json \

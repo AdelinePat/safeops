@@ -239,9 +239,9 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 
 export SECRET_KEY=$(openssl rand -hex 32)
-docker compose -f docker-compose.yml -f docker-compose.dast.yml up -d --build vampi-secure
+docker compose -f docker-compose.yml -f .security/docker-compose.dast.yml up -d --build vampi-secure
 pytest tests/integration -v
-docker compose -f docker-compose.yml -f docker-compose.dast.yml down -v
+docker compose -f docker-compose.yml -f .security/docker-compose.dast.yml down -v
 ```
 
 **Run in CI:** a new called workflow `_integration.yml`, with a job `needs: build`, next to `image-scan` and `dast`:

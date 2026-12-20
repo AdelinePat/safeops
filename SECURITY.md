@@ -14,7 +14,7 @@ How and when the CI pipeline runs the checks below is described in [docs/securit
 | 4   | Secret detection    | Gitleaks, `detect-private-key`                    | Commit, CI   | Yes              |
 | 5   | Commit message rule | `conventional-pre-commit`                         | Commit       | Yes              |
 | 6   | Commit hygiene      | `check-merge-conflict`, `check-added-large-files` | Commit       | Yes              |
-| 7   | SAST                | Semgrep + `.semgrep/` rules                       | Commit, CI   | Yes              |
+| 7   | SAST                | Semgrep + `.security/.semgrep/` rules                       | Commit, CI   | Yes              |
 | 8   | Vulnerability scan  | Trivy (repository files, built image)             | CI, manual   | Yes (CI)         |
 | 9   | Dockerfile lint     | Hadolint                                          | CI           | Yes              |
 | 10  | DAST                | OWASP ZAP                                         | CI           | Partial (see 10) |
@@ -68,7 +68,7 @@ pre-commit run --all-files
 ## 7. SAST
 
 - **Purpose:** find vulnerabilities in the application code (SQL injection, broken authorization, weak authentication).
-- **Method and tool:** static application security testing (SAST) with Semgrep and the custom rules in `.semgrep/`. It runs as a pre-commit hook and as a CI job, with the same version, rules and threshold (findings of severity ERROR fail).
+- **Method and tool:** static application security testing (SAST) with Semgrep and the custom rules in `.security/.semgrep/`. It runs as a pre-commit hook and as a CI job, with the same version, rules and threshold (findings of severity ERROR fail).
 - **Limitations:** only finds what the rules describe, does not see runtime behaviour.
 
 ## 8. Vulnerability scan

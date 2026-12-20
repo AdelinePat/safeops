@@ -5,8 +5,9 @@ cd "$(git rev-parse --show-toplevel)"
 
 # Step 1: variables
 source .github/versions.env   # provides ZAP_IMAGE (and the other pinned versions)
+DATE="${1:-$(date +%F_%H-%M)}"
 APP=http://127.0.0.1:5001
-COMPOSE="docker compose -f docker-compose.yml -f docker-compose.dast.yml"
+COMPOSE="docker compose -f docker-compose.yml -f .security/docker-compose.dast.yml"
 # Step 2: fresh app with an empty database
 $COMPOSE down -v
 $COMPOSE up -d --build vampi-secure
@@ -38,7 +39,7 @@ jq -n '{book_title:"bookTitle77",secret:"zap-secret"}' \
 # Step 5: prepare the plan (the spec is no longer copied)
 mkdir -p scan-output
 rm -f scan-output/zap.*
-sed "s|__TOKEN__|$TOKEN|" zap/plan.tmpl.yaml > scan-output/plan.yaml
+sed "s|__TOKEN__|$TOKEN|" .security/zap/plan.tmpl.yaml > scan-output/plan.yaml
 chmod a+w scan-output scan-output/*
 
 # Step 6: run ZAP (about 4 minutes, and it prints nothing in the middle, which is normal)
@@ -57,6 +58,8 @@ $COMPOSE logs vampi-secure | grep -oE '" [0-9]{3}' | sort | uniq -c
 
 # delete the scan user and its book
 rm -f $PWD/scan-output/plan.yaml
-
+mv $PWD/scan-output/zap.json $PWD/scan-output/zap-${DATE}.json
+mv $PWD/scan-output/zap.html $PWD/scan-output/zap-${DATE}.html
+mv $PWD/scan-output/zap.md $PWD/scan-output/zap-${DATE}.md
 # open the report
-xdg-open $PWD/scan-output/zap.html
+xdg-open $PWD/scan-output/zap-${DATE}.html

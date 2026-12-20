@@ -16,7 +16,7 @@ function trivy_fs() {
     aquasec/trivy:${TRIVY_VERSION} \
     fs \
         --scanners vuln,misconfig,secret \
-        --ignorefile .trivyignore.yaml \
+        --ignorefile .security/.trivyignore.yaml \
         --format table \
         --output "reports/trivy-${DATE}.txt" \
         .
@@ -49,6 +49,9 @@ function trivy_image() {
 function semgrep() {
     mkdir -p scan-output
 
+    echo "Custom Semgrep rules:"
+    ls -la ./.security/.semgrep
+
     docker run --rm -v "$PWD:/src" -w /src \
         semgrep/semgrep:${SEMGREP_VERSION} \
         semgrep scan \
@@ -58,8 +61,7 @@ function semgrep() {
         --config p/github-actions \
         --config p/secrets \
         --config p/owasp-top-ten \
-        --config ./.semgrep \
-        # --error \
+        --config ./.security/.semgrep \
         --sarif \
         -o scan-output/semgrep-${DATE}.sarif \
         .
@@ -82,7 +84,7 @@ function hadolint() {
 
 function zap_scan() {
     chmod +x docs/zap_scan.sh
-    ./scripts/zap_scan.sh
+    ./.security/scripts/zap_scan.sh $DATE
 }
 
 function actionlint() {
