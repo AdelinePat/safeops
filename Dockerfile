@@ -1,6 +1,9 @@
 # ---------- Builder: install dependencies ----------
 FROM python:3.12.16-alpine AS builder
 
+# Upgrade Alpine OS packages to patched versions
+RUN apk update && apk upgrade --no-cache
+
 WORKDIR /build
 
 # Isolated venv so everything we need is in ONE directory we can copy
@@ -12,6 +15,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # ---------- Runtime: app only, non-root ----------
 FROM python:3.12.16-alpine AS runtime
+
+# Upgrade Alpine OS packages to patched versions
+RUN apk update && apk upgrade --no-cache
 
 ARG UID=10001
 RUN addgroup -S -g ${UID} vampi-user && adduser -S -u ${UID} -G vampi-user vampi-user
