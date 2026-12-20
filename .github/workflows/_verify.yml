@@ -36,13 +36,24 @@ jobs:
                     --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
                     | tee verify.json
 
+            - name: Verify the SBOM attestation
+              env:
+                  IMAGE: ${{ inputs.image }}
+                  IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/_sbom.yml@${{ github.ref }}
+              run: |
+                  cosign verify-attestation "$IMAGE" \
+                    --type cyclonedx \
+                    --certificate-identity "$IDENTITY" \
+                    --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+                    > /dev/null
+
             - name: Summary
               env:
                   IMAGE: ${{ inputs.image }}
                   IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/_sign.yml@${{ github.ref }}
               run: |
                   {
-                    echo "### Signature verified"
+                    echo "### Signature and SBOM attestation verified"
                     echo "- Image: \`$IMAGE\`"
                     echo "- Signer identity: \`$IDENTITY\`"
                     echo "- Issuer: GitHub Actions OIDC"

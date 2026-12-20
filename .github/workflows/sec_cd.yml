@@ -28,10 +28,9 @@ jobs:
         name: SBOM
         needs: publish
         permissions:
-            contents: write
+            contents: read
             packages: write
             id-token: write
-            attestations: write
         uses: ./.github/workflows/_sbom.yml
         with:
             image: ${{ needs.publish.outputs.image }}
@@ -48,7 +47,7 @@ jobs:
 
     verify:
         name: Verify
-        needs: [publish, sign]
+        needs: [publish, sign, sbom]
         permissions:
             packages: read
         uses: ./.github/workflows/_verify.yml
