@@ -41,13 +41,14 @@ jobs:
               env:
                   SHA: ${{ github.sha }}
               run: |
+                  set -o pipefail
                   repo="ghcr.io/${GITHUB_REPOSITORY,,}"     # GHCR requires lowercase
                   docker tag vampi:ci "$repo:$SHA"
-                  docker push "$repo:$SHA"
-                  ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$repo:$SHA")
-                  [ -n "$ref" ] || { echo "No RepoDigest after push"; exit 1; }
-                  echo "image=$ref"            >> "$GITHUB_OUTPUT"
-                  echo "digest=${ref#*@}"      >> "$GITHUB_OUTPUT"
+                  docker push "$repo:$SHA" | tee push.log
+                  digest=$(grep -oE 'sha256:[a-f0-9]{64}' push.log | tail -n 1)
+                  [ -n "$digest" ] || { echo "No digest found in push output"; exit 1; }
+                  echo "image=$repo@$digest" >> "$GITHUB_OUTPUT"
+                  echo "digest=$digest"      >> "$GITHUB_OUTPUT"
 
             - name: Summary
               env:
