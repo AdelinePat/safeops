@@ -26,11 +26,7 @@ function trivy_image() {
     mkdir -p scan-output
 
     # 1. Build the image (same tag as in CI)
-    # docker build -t vampi:ci .
-    docker build \
-    --platform linux/amd64 \
-    --no-cache \
-    -t vampi:ci .
+    docker build -t vampi:ci .
 
     # 2. Scan it. The Docker socket lets Trivy read the local image.
     docker run --rm \
@@ -77,6 +73,7 @@ function gitleaks() {
     docker run --rm \
     -v "$PWD:/repo" \
     ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION} \
+    --config /repo/.security/.gitleaks.toml \
     git /repo --redact --verbose \
     --report-format json --report-path /repo/scan-output/gitleaks-history-${DATE}.json
 }
