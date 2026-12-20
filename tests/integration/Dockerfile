@@ -1,7 +1,4 @@
-FROM python:3.12.16-alpine
-
-# Upgrade Alpine OS packages to patched versions
-RUN apk update && apk upgrade --no-cache
+FROM python:3.12.16-alpine3.25@sha256:8c37df459620ab644e3142a181e01740087b8ad1b0fe52b82529949098fb8e10
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
 PIP_NO_CACHE_DIR=1
