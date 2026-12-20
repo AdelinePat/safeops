@@ -14,21 +14,21 @@ jobs:
         permissions:
             contents: read
             security-events: write
-        uses: ./.github/workflows/ci/_scan-static.yml
+        uses: ./.github/workflows/_ci-scan-static.yml
 
     build:
         name: Build
         if: vars.SAFEOPS_CI_ENABLED == 'true'
         permissions:
             contents: read
-        uses: ./.github/workflows/ci/_build-image.yml
+        uses: ./.github/workflows/_ci-build-image.yml
 
     integration:
         name: Tests
         needs: build
         permissions:
             contents: read
-        uses: ./.github/workflows/ci/_integration-tests.yml
+        uses: ./.github/workflows/_ci-integration-tests.yml
 
     image-scan:
         name: Image scan
@@ -36,18 +36,18 @@ jobs:
         permissions:
             contents: read
             security-events: write
-        uses: ./.github/workflows/ci/_scan-image.yml
+        uses: ./.github/workflows/_ci-scan-image.yml
 
     image-tests:
         name: Image tests
         needs: build
         permissions:
             contents: read
-        uses: ./.github/workflows/ci/_image-tests.yml
+        uses: ./.github/workflows/_ci-image-tests.yml
 
     dast:
         name: DAST
         needs: build
         permissions:
             contents: read
-        uses: ./.github/workflows/ci/_dast.yml
+        uses: ./.github/workflows/_ci-dast.yml
