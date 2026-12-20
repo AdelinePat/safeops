@@ -189,6 +189,17 @@ These thresholds are the CI ones. The commands in [SCANS.md](SCANS.md) are for l
 
 **Not cached yet:** the ZAP image and the Gitleaks image are pulled on every run.
 
+### D9: Mirror only on merge to main.
+
+**Decision:**
+- `mirror.yml` runs on pushes to main and on manual dispatch, not on every branch push.
+
+**Why:**
+Every mirror run costs runner minutes on a free account, and the school repository only needs the merged state.
+ 
+**Trade-off:**
+Feature branches and tags reach the school repository at the next merge to main (or a manual run).
+
 ## 4. Required checks
 
 These names go in the branch protection ruleset for `main` (see [CONTRIBUTING.md](../../CONTRIBUTING.md#6-branch-protection-rules)). A called workflow's check is named `<caller job> / <called job>`:
@@ -211,15 +222,12 @@ The names above are the ones shown in the job graph of a run in the Actions tab.
 
 - **CD is not implemented.** Planned: `sec_cd.yml`, triggered by a version tag (`v*.*.*`) pushed on a commit of `main`, which checks that CI passed on that commit, builds and scans the image, publishes it to GHCR, generates the SBOM, signs the image keylessly with Cosign, attests the provenance, verifies the signature, and creates the release. See the CD section once it is written.
 - **The Semgrep `--error` flag is stricter than the documented gate.** The scan step runs `semgrep scan --error`, which exits non-zero on any finding, whatever its severity. A WARNING-level finding therefore fails the scan step before the "fail on ERROR" gate step is reached. Either drop `--error` so the gate step decides, or document "any finding fails" as the policy.
-- **The image scan does not use the Trivy ignore file.** `trivy-fs` reads `.trivyignore.yaml`; `image-scan` does not, so an accepted finding can still block the image scan. Pass the same file to both, or document why not.
 - **DAST findings are reported, but they do not fail the job.** The workflow fails when the app or authentication setup fails, or when ZAP cannot complete. A successful run is not proof that the API has no vulnerabilities. Findings are in the ZAP reports and the run summary. Which ZAP rules or risk levels should fail the build is a separate policy decision (see [SECURITY_TESTING_TODO.md](SECURITY_TESTING_TODO.md)).
 - **DAST coverage depends on the plan and OpenAPI specification.** Authenticated scanning exercises the API operations represented in the specification and configured in `zap/plan.tmpl.yaml`; it does not guarantee coverage of every application path or user role.
 - **The scan uses one normal user account.** It does not establish coverage for administrator-only functionality or authorization differences between multiple roles.
 - **`--ignore-unfixed` hides findings.** Both Trivy scans leave out vulnerabilities with no patched version. This is documented in [SCANS.md](SCANS.md); the reports do not show the full exposure.
 - **No scan on pushes to feature branches** (D1). Revisit if the team grows.
 - **The guard depends on repository settings** (D4): `SAFEOPS_CI_ENABLED` and the two timeout variables. Check them first if a PR shows every check as skipped, or if a job fails at startup on a `fromJSON` error.
-- **Scanner versions are duplicated** between the workflows, [SCANS.md](SCANS.md) and `.pre-commit-config.yaml` (D5).
-- **Jobs have no explicit `name:`.** Steps are named; jobs only have an id. Adding `name:` to jobs would also change the required check names in section 4.
 - **Metrics are not shown on the PR itself.** They are in the run summary and the artifacts (D7).
 - **Draft PRs run the full pipeline.** We could skip the heavy jobs on drafts if runner cost becomes a concern.
 - **The tag mirror is lazy.** `mirror.yml` runs on pushes to `main` only, so a tag pushed alone reaches the school repository at the next push to `main` or a manual run.
