@@ -1,104 +1,97 @@
-# Security mechanisms
+# Security
 
-Known vulnerabilities of the application are listed in [README.md](README.md), section 6.
+What protects this repository and the application, and at which level a check blocks.
 
-How and when the CI pipeline runs the checks below is described in [docs/security/PIPELINE.md](docs/security/PIPELINE.md).
+| Looking for                                      | Go to                                                |
+| ------------------------------------------------ | ---------------------------------------------------- |
+| Findings, fixes, accepted risks, false positives | [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md) |
+| How the CI jobs are wired, reports, metrics      | [PIPELINE.md](docs/security/PIPELINE.md)             |
+| Running the scans locally                        | [SCANS.md](docs/security/SCANS.md)                   |
+| Setting up the hooks, branch protection          | [CONTRIBUTING.md](CONTRIBUTING.md)                   |
 
-## Overview
+## 1. Mechanisms
 
-| #   | Mechanism           | Tool                                              | Runs         | Blocking         |
-| --- | ------------------- | ------------------------------------------------- | ------------ | ---------------- |
-| 1   | File exclusion      | `.gitignore`                                      | `git add`    | Yes              |
-| 2   | `main` protection   | pre-commit (`no-commit-to-branch`), GitHub        | Commit, push | Yes              |
-| 3   | Config validation   | `check-yaml`, `check-json`                        | Commit       | Yes              |
-| 4   | Secret detection    | Gitleaks, `detect-private-key`                    | Commit, CI   | Yes              |
-| 5   | Commit message rule | `conventional-pre-commit`                         | Commit       | Yes              |
-| 6   | Commit hygiene      | `check-merge-conflict`, `check-added-large-files` | Commit       | Yes              |
-| 7   | SAST                | Semgrep + `.security/.semgrep/` rules                       | Commit, CI   | Yes              |
-| 8   | Vulnerability scan  | Trivy (repository files, built image)             | CI, manual   | Yes (CI)         |
-| 9   | Dockerfile lint     | Hadolint                                          | CI           | Yes              |
-| 10  | DAST                | OWASP ZAP                                         | CI           | Partial (see 10) |
-| 11  | Integration tests   | pytest (`tests/integration`), Docker Compose      | CI, manual   | Yes (CI)         |
-| 12  | Image tests         | `unittest` + docker CLI (`tests/image`)           | CI, manual   | Yes (CI)         |
+### 1.1 Local (pre-commit)
 
-Setup: see [CONTRIBUTING.md](CONTRIBUTING.md), section 5. Run every hook on the whole repository with:
+Fast feedback before a commit exists. **Limit common to all rows:** hooks do nothing if not installed, and `--no-verify` skips them. CI (1.2) is the control that cannot be skipped.
 
-```
-pre-commit run --all-files
-```
+Run every hook on the whole repository: `pre-commit run --all-files`.
 
-**Common limitation:** pre-commit hooks run locally. They do nothing if they are not installed, and `--no-verify` skips them. The CI checks (4 and 7 to 12) run on every pull request to `main` and cannot be skipped by the author, see [docs/security/PIPELINE.md](docs/security/PIPELINE.md).
+| Mechanism         | Tool                                              | Stops                                                   | Limit                                                            |
+| ----------------- | ------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
+| File exclusion    | `.gitignore`                                      | `.env`, keys, SQLite database, caches in Git            | Filename patterns only; bypassed by `git add -f`                 |
+| `main` protection | `no-commit-to-branch`                             | Local commits on `main`                                 | Commits only, not pushes; GitHub ruleset is the server-side part |
+| Config validation | `check-yaml`, `check-json`                        | Broken configuration files                              | Syntax only                                                      |
+| Private keys      | `detect-private-key`                              | SSH / PEM keys                                          | Key headers only                                                 |
+| Secrets           | Gitleaks (working tree)                           | Hardcoded credentials                                   | Misses unusual secrets; false positives possible                 |
+| Commit message    | `conventional-pre-commit`                         | Messages outside `feat fix docs ci chore refactor test` | Format only; merge commits made on GitHub skip it                |
+| Commit hygiene    | `check-merge-conflict`, `check-added-large-files` | Conflict markers, files above 500 KB                    | A small file can still be sensitive                              |
+| SAST              | Semgrep + `.security/.semgrep/` rules             | ERROR findings                                          | Only what the rules describe                                     |
+| Tool versions     | `check-tool-versions`                             | Pinned versions drifting from `.github/versions.env`    | Only the tools listed in that file                               |
 
-## 1. File exclusion
+### 1.2 Server side (CI)
 
-- **Purpose:** keep sensitive or useless files (`.env`, keys, SQLite database, caches) out of the repository.
-- **Method and tool:** filename pattern matching with `.gitignore`.
-- **Limitations:** does not read file contents, ignores files that are already tracked, bypassed by `git add -f`.
+Runs on every pull request to `main` and on every push to `main`. Job wiring, reports and metrics: [PIPELINE.md](docs/security/PIPELINE.md).
 
-## 2. `main` protection
+| Mechanism                      | Tool                                                                                                       | Detects                                                                              | Limit                                                                                                                                  |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Branch protection              | GitHub ruleset                                                                                             | Unreviewed or failing changes reaching `main`                                        | Lives in repository settings, not in Git ([PIPELINE.md](docs/security/PIPELINE.md#d3-no-gate-job-required-checks-listed-individually)) |
+| Secrets (full history)         | Gitleaks                                                                                                   | Leaks anywhere in history                                                            | Runs after the push: a leak found is already remote and must be rotated                                                                |
+| SAST                           | Semgrep                                                                                                    | Vulnerabilities and bad practices in code, Dockerfile, workflows                     | Rules only; no runtime view                                                                                                            |
+| SCA, misconfig, secrets (repo) | Trivy `fs`                                                                                                 | Vulnerable dependencies (CVE + severity), misconfigurations                          | Known CVEs only; unpatched ones hidden (see 2.3)                                                                                       |
+| Dockerfile lint                | Hadolint                                                                                                   | Bad practices in the Dockerfile                                                      | Dockerfile only, not the built image                                                                                                   |
+| Image scan                     | Trivy `image`                                                                                              | CVEs and secrets in the built image                                                  | Same limits as `fs`; includes the base image (see 2.2)                                                                                 |
+| Image tests                    | `unittest` (`tests/image`)                                                                                 | Hardening regressions: non-root user, no repo data or secrets, no pip, `HEALTHCHECK` | Fixed list of checks                                                                                                                   |
+| Integration tests              | pytest (`tests/integration`)                                                                               | Fixed findings coming back (one test per finding)                                    | External behaviour only; accepted risk #17 has no test                                                                                 |
+| DAST                           | OWASP ZAP (API scan)                                                                                       | Runtime weaknesses (headers, leaks, authentication)                                  | Does not fail on findings; spec routes and one user only                                                                               |
+| Version check                  | `version-check` job                                                                                        | Pinned versions drifting from `.github/versions.env`                                 | Same as the hook                                                                                                                       |
+| Pipeline hardening             | SHA-pinned actions, least-privilege token, `persist-credentials: false`, scanners run as pinned containers | Supply-chain attacks on the pipeline itself                                          | Details and trade-offs: [PIPELINE.md D5](docs/security/PIPELINE.md#d5-pinned-versions-and-action-shas)                                 |
 
-- **Purpose:** prevent unreviewed code from reaching `main`.
-- **Method and tool:** local branch check with the `no-commit-to-branch` hook. GitHub branch protection (Pull Request, one approval and the required CI checks) is the server-side counterpart.
-- **Limitations:** the hook only blocks local commits, not pushes, and is skipped by `--no-verify`. GitHub protection is enforced on this repository using rulesets (more on [CONTRIBUTING](./CONTRIBUTING.md#6-branch-protection-rules)).
+Test details (IT-01 to IT-17, IC-01 to IC-04): [tests/README.md](tests/README.md).
 
-## 3. Config validation
+## 2. Threshold strategy
 
-- **Purpose:** prevent broken configuration files from being committed.
-- **Method and tool:** syntax check with the `check-yaml` and `check-json` hooks.
-- **Limitations:** checks syntax only. A valid file can still hold an insecure configuration.
+### 2.1 Principle
 
-## 4. Secret detection
+A blocking gate must mean **"something can be fixed now"**. Everything else is still reported (timestamped report, severity table in the run summary, Security tab) but does not block. Too strict, and developers bypass the gate; too loose, and it protects nothing.
 
-- **Purpose:** prevent credential leaks (tokens, passwords, keys) in the Git history.
-- **Method and tool:** pattern matching and entropy analysis of staged changes with the `gitleaks` hook (Gitleaks), plus private key header detection with `detect-private-key`. In CI, Gitleaks also scans the full Git history on every pull request.
-- **Limitations:** misses weak or unusual secrets, can raise false positives. The commit hook only sees staged changes. The CI scan covers the full history, but it runs after the push: a secret it finds is already on the remote and must be rotated.
+### 2.2 What blocks
 
-## 5. Commit message rule
+| Gate                      | Tool                | Blocks when                | Why this level                                                      |
+| ------------------------- | ------------------- | -------------------------- | ------------------------------------------------------------------- |
+| Secrets                   | Gitleaks            | any leak                   | A leaked secret must be rotated: there is no acceptable level       |
+| SAST                      | Semgrep             | ERROR                      | WARNING and INFO are mostly hardening hints: reported, not blocking |
+| SCA + misconfig + secrets | Trivy `fs`          | fixable HIGH or CRITICAL   | We control our dependencies: a fix exists and is ours to apply      |
+| Dockerfile                | Hadolint            | warning or worse           | Cheap to fix, few false positives                                   |
+| Image                     | Trivy `image`       | fixable CRITICAL           | Includes the base image, which we cannot upgrade (below)            |
+| Tests                     | image + integration | any failing test           | A failing test is a regression of a fixed finding                   |
+| DAST                      | ZAP                 | setup or scan failure only | Findings are reported; which ones should block is not decided yet   |
 
-- **Purpose:** keep the history readable and traceable, so every change can be linked to its type and reviewed.
-- **Method and tool:** Conventional Commits format check on the commit message with `conventional-pre-commit` (allowed types: feat, fix, docs, ci, chore, refactor, test).
-- **Limitations:** checks the format only, not whether the message describes the change. Skipped by `--no-verify` and by merge commits made on GitHub.
+**Why the image gate is CRITICAL only.** The Python base image is the latest we can use. It still ships HIGH vulnerabilities, and moving past it means upgrading the whole stack and rewriting the application, which is out of scope. Blocking on HIGH would fail every run with nothing to fix. The HIGH findings stay in the reports and are listed as accepted risks in [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md#3-false-positives-and-accepted-risks).
 
-## 6. Commit hygiene
+### 2.3 Unfixed vulnerabilities
 
-- **Purpose:** prevent broken files (leftover conflict markers) and large binaries (dumps, databases, archives) from entering the history.
-- **Method and tool:** `check-merge-conflict` detects conflict markers, `check-added-large-files` refuses files above 500 KB.
-- **Limitations:** a file under 500 KB can still be sensitive or useless. Conflict detection only looks for standard markers.
+Both Trivy scans use `--ignore-unfixed`: a CVE with no patched version cannot be fixed, so gating on it would block every PR without a way out. **Accepted risk:** the reports do not show the full exposure. Commands to list what CI hides: [SCANS.md](docs/security/SCANS.md#unfixed-vulnerabilities). An unfixed CVE that hits a component the application really uses is recorded as security debt in the audit (CVE, risk for this application, reason it cannot be fixed).
 
-## 7. SAST
+### 2.4 Which mechanisms block
 
-- **Purpose:** find vulnerabilities in the application code (SQL injection, broken authorization, weak authentication).
-- **Method and tool:** static application security testing (SAST) with Semgrep and the custom rules in `.security/.semgrep/`. It runs as a pre-commit hook and as a CI job, with the same version, rules and threshold (findings of severity ERROR fail).
-- **Limitations:** only finds what the rules describe, does not see runtime behaviour.
+| Level                  | Blocking                          | Can be bypassed                    |
+| ---------------------- | --------------------------------- | ---------------------------------- |
+| Pre-commit             | Yes, on the commit                | Yes (`--no-verify`, not installed) |
+| CI + branch protection | Yes, required checks before merge | No (except by repository admins)   |
+| CD                     | To be defined with the CD work    |                                    |
 
-## 8. Vulnerability scan
+### 2.5 False positives
 
-- **Purpose:** identify vulnerable dependencies, misconfigurations and exposed secrets.
-- **Method and tool:** software composition analysis (SCA), misconfiguration and secret scanning with Trivy. In CI it scans the repository files (fails on fixable HIGH and CRITICAL findings) and the built Docker image (fails on fixable CRITICAL findings). Locally, reports are saved in `reports/`, see [docs/security/SCANS.md](docs/security/SCANS.md).
-- **Limitations:** detects known CVEs only, ignores vulnerabilities that have no fix yet, does not find flaws in the application logic, only valid at the date of the scan.
+- A false positive is suppressed **one finding at a time**; a global threshold is never lowered.
+- Every suppression has a written reason, in the ignore file (`.security/.trivyignore.yaml`, `.security/.gitleaks.toml`, `nosemgrep` comments).
+- Trivy suppressions carry an expiry (`expired_at`); the others are reviewed in the PR that changes them.
+- The list of suppressions and why each one is not a real weakness: [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md#3-false-positives-and-accepted-risks).
 
-## 9. Dockerfile lint
+## 3. Trust boundaries
 
-- **Purpose:** catch bad practices in the Dockerfile (unpinned versions, unneeded layers, missing options) before an image is built from it.
-- **Method and tool:** static lint with Hadolint in CI. Warnings and above fail the job.
-- **Limitations:** checks the Dockerfile only, not the content of the built image (that is mechanisms 8 and 12). Not available as a pre-commit hook.
-
-## 10. DAST
-
-- **Purpose:** find weaknesses that only show on the running application (missing security headers, information leaks, authentication problems).
-- **Method and tool:** dynamic application security testing (DAST) with the OWASP ZAP API scan in CI. The scanned image is the one built and checked earlier in the same run. It is started with Docker Compose, then ZAP tests the routes of the OpenAPI spec while logged in with a token.
-- **Limitations:** warnings do not fail the job, so the check only proves that the scan ran, not that no finding exists. Reports must be read by hand (workflow artifact and run summary). Only covers the routes described in the spec. Open findings are tracked in [SECURITY_AUDIT](docs/security/SECURITY_AUDIT.md).
-
-See [SECURITY_AUDIT](docs/security/SECURITY_AUDIT.md#2-remediations) for more details on the mitigations
-
-## 11. Integration tests
-
-- **Purpose:** prove that the fixed findings stay fixed (broken authorization, mass assignment, token checks, password policy, hidden debug routes, security headers, rate limiting), which no scanner checks again.
-- **Method and tool:** black-box pytest suite in [tests/integration](docs/tests/README.md). The test runner is its own container (`tests` service of `docker-compose.yml`) and talks over HTTP to `vampi-secure`, which in CI is the image built earlier in the same run. One test per finding, named after it (IT-01 to IT-17). The rate-limit test (IT-13) runs in a second step, against a fresh container with the limiter on.
-- **Limitations:** covers the logic visible from outside only: password storage, code patterns and dependencies stay with Semgrep, Trivy and review. Token revocation (#17, accepted risk) has no test. The main suite runs with the rate limiter off, because it logs in and registers far more than 5 times a minute.
-
-## 12. Image tests
-
-- **Purpose:** prove that the image hardening stays in place: non-root user (#18), no repository data, secrets, tests or database in the image (#19), no pip (#26), a `HEALTHCHECK` (#33). Trivy looks for known CVEs and secrets in the image, Hadolint reads the Dockerfile: neither checks what the built image really contains and runs as.
-- **Method and tool:** four checks (IC-01 to IC-04) in [tests/image](docs/tests/README.md#image-tests), written with `unittest` and the docker CLI. They use the standard library only, so the CI job installs nothing. They inspect the image built earlier in the same run, the one Trivy scans and ZAP attacks.
-- **Limitations:** a fixed list of checks: a new kind of unwanted file must be added to the list by hand. Checks the image, not how it is run (Compose options, published ports, volumes).
+| Boundary              | Trust                                                                                                                                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Client → API          | All input untrusted                                                                                                                                                                                                                              |
+| API → SQLite          | Trusted, unprotected                                                                                                                                                                                                                             |
+| Environment → runtime | Read at startup. Whoever controls it can forge tokens, choose the admin credentials, expose the ports beyond the host, or enable development mode (`/createdb`, Swagger UI, demo accounts). Variables: [README](README.md#environment-variables) |
