@@ -4,7 +4,7 @@ on:
     pull_request:
         branches: [main]
     push:
-        branches: [main]
+        branches: [main, "**"]
         tags: ["v*"]
     workflow_dispatch:
 
@@ -25,8 +25,9 @@ jobs:
         needs: ci
         if: >
             vars.SAFEOPS_CI_ENABLED == 'true' &&
-            github.event_name != 'pull_request' &&
-            (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+            github.event_name != 'pull_request'
+            # TEMP: any push or tag runs CD. Final version:
+            # && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         permissions: # ceiling = union of sec_cd's jobs
             contents: write
             packages: write
