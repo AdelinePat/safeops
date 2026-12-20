@@ -35,13 +35,22 @@ jobs:
         uses: ./.github/workflows/_sbom.yml
         with:
             image: ${{ needs.publish.outputs.image }}
-    # sign:
-    #     needs: publish
-    #     permissions:
-    #         packages: write
-    #         id-token: write
 
-    # verify:
-    #     needs: [sign, sbom]
-    #     permissions:
-    #         packages: read
+    sign:
+        name: Sign package (image)
+        needs: publish
+        permissions:
+            packages: write
+            id-token: write
+        uses: ./.github/workflows/_sign.yml
+        with:
+            image: ${{ needs.publish.outputs.image }}
+
+    verify:
+        name: Verify
+        needs: [publish, sign]
+        permissions:
+            packages: read
+        uses: ./.github/workflows/_verify.yml
+        with:
+            image: ${{ needs.publish.outputs.image }}
