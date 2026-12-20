@@ -3,14 +3,27 @@ name: scan-static
 on:
     workflow_call:
 
-env: # same as docs/SCANS.md
-    SEMGREP_VERSION: 1.188.0
-    TRIVY_VERSION: 0.77.0
-    GITLEAKS_VERSION: 8.30.1
-    HADOLINT_VERSION: 2.16.1
-
 jobs:
+    version-check:
+        name: Check pinned tool versions match .github/versions.env
+        runs-on: ubuntu-latest
+        timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Load tool versions
+              run: cat .github/versions.env >> "$GITHUB_ENV"
+
+            - name: Check pinned tool versions match .github/versions.env
+              run: bash scripts/check-versions.sh
+              
     semgrep:
+        name: Semgrep scan
         runs-on: ubuntu-latest
         timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
@@ -21,6 +34,9 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+
+            - name: Load tool versions
+              run: cat .github/versions.env >> "$GITHUB_ENV"
 
             - name: Get image from cache or pull and cache
               uses: ./.github/cached-image
@@ -33,7 +49,12 @@ jobs:
                   docker run --rm -v "$PWD:/src" -w /src \
                     "semgrep/semgrep:${SEMGREP_VERSION}" \
                     semgrep scan \
-                      --config auto \
+                      --config p/python \
+                      --config p/flask \
+                      --config p/dockerfile \
+                      --config p/github-actions \
+                      --config p/secrets \
+                      --config p/owasp-top-ten \
                       --config ./.semgrep \
                       --sarif-output=scan-output/semgrep.sarif \
                       --json-output=scan-output/semgrep.json \
@@ -72,6 +93,7 @@ jobs:
                   [ "$n" -eq 0 ]
 
     trivy-fs:
+        name: Vulnerability scan on filesystem
         runs-on: ubuntu-latest
         timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
@@ -82,6 +104,9 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+
+            - name: Load tool versions
+              run: cat .github/versions.env >> "$GITHUB_ENV"
 
             - name: Get image from cache or pull and cache
               uses: ./.github/cached-image
@@ -139,6 +164,7 @@ jobs:
                   [ "$n" -eq 0 ]
 
     gitleaks:
+        name: Secret scan on full history
         runs-on: ubuntu-latest
         timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
@@ -150,6 +176,9 @@ jobs:
               with:
                   fetch-depth: 0 # full history, otherwise the scan is useless
                   persist-credentials: false
+
+            - name: Load tool versions
+              run: cat .github/versions.env >> "$GITHUB_ENV"
 
             - name: Run Gitleaks (full report, no gate)
               run: |
@@ -189,7 +218,6 @@ jobs:
                     echo "| Secrets detected | $n |"
                   } >> "$GITHUB_STEP_SUMMARY"
 
-
             - name: Gate (fail if any secret found)
               env:
                   REPORT: ${{ steps.report.outputs.json }}
@@ -199,6 +227,7 @@ jobs:
                   [ "$n" -eq 0 ]
 
     hadolint:
+        name: Dockerfile scan
         runs-on: ubuntu-latest
         timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
         permissions:
@@ -209,6 +238,9 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+
+            - name: Load tool versions
+              run: cat .github/versions.env >> "$GITHUB_ENV"
 
             - name: Get image from cache or pull and cache
               uses: ./.github/cached-image
@@ -251,7 +283,7 @@ jobs:
                   } >> "$GITHUB_STEP_SUMMARY"
 
             - name: Gate (fail on error/warning)
-              env: 
+              env:
                   REPORT: ${{ steps.report.outputs.json }}
               run: |
                   n=$(jq '[.[] | select(.level=="error" or .level=="warning")] | length' "$REPORT")

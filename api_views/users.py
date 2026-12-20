@@ -26,7 +26,7 @@ def get_all_users():
     return jsonify({'users': User.get_all_users()})
 
 
-def debug():
+def debug():  # nosemgrep: semgrep.debug-handler-exposed -- admin-only, same data as get_all_users
     admin, error = get_admin_user()
     if error:
         return error

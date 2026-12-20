@@ -41,4 +41,13 @@ repos:
     rev: v1.188.0
     hooks:
       - id: semgrep
-        args: [--config, auto, --config, ./.semgrep, --severity, ERROR, --error]
+        args: [--config, p/python, --config, p/dockerfile, --config, p/github-actions,--config, p/secrets,--config, p/owasp-top-ten,--config, ./.semgrep, --severity, ERROR, --error]
+  
+  - repo: local
+    hooks:
+      - id: check-tool-versions
+        name: Check pinned tool versions match .github/versions.env
+        entry: bash scripts/check-versions.sh
+        language: system
+        pass_filenames: false
+        files: ^(\.github/versions\.env|\.pre-commit-config\.yaml|Dockerfile|tests/integration/Dockerfile|docs/.*|\.github/.*\.ya?ml)$

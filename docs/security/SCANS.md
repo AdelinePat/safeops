@@ -1,211 +1,202 @@
 # Scan commands
 
-Each tool runs in Docker, so nothing needs to be installed except
-Docker. Run them from the repository root.
+All local security scans are available through `scripts/scans.sh`.
+
+Each tool runs in Docker, so nothing needs to be installed except Docker (and the additional utilities required by ZAP). Run commands from the repository root.
+
+```bash
+./scripts/scans.sh <command>
+```
 
 Run the relevant scan before and after each fix, so a PR can show its effect.
+
 Trivy reports are saved in `reports/` (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
-Every other output goes to `scan-output/`, which is git-ignored and must not be committed.
+
+All other scan outputs go into `scan-output/`, which is git-ignored and must not be committed.
 
 > This file is a working tool for the securing phase, not final documentation.
 > The mechanisms and thresholds are described in [SECURITY.md](../../SECURITY.md).
-> The same tools run in CI on every PR: see [PIPELINE.md](PIPELINE.md). CI is stricter
-> (it fails on findings); the commands here are for local runs while fixing.
+> The same tools run in CI on every PR: see [PIPELINE.md](PIPELINE.md).
+> CI is stricter (it fails on findings); the commands here are for local runs while fixing.
 
-Image tags below are pinned. Replace `<tag>` with the version the team agreed on,
-and bump it in a `chore/` PR so everyone scans with the same version.
+## Available scans
 
-## Trivy (vulnerabilities, misconfigurations, secrets)
+### Trivy (filesystem)
 
-Output: `reports/trivy-YYYY-MM-DD_HH-MM.txt`, **committed** (deliverable).
+Scans repository files for:
 
-```bash
-TRIVY_VERSION=0.77.0
+- Vulnerabilities
+- Misconfigurations
+- Exposed secrets
 
-DATE=$(date +%F_%H-%M)
-
-docker run --rm \
-  -v "$PWD:/src" \
-  -v trivy-cache:/root/.cache/ \
-  -w /src \
-  aquasec/trivy:${TRIVY_VERSION} \
-  fs \
-    --scanners vuln,misconfig,secret \
-    --ignorefile .trivyignore.yaml \
-    --format table \
-    --output "reports/trivy-${DATE}.txt" \
-    .
-```
-
-## Trivy (image)
-
-Scans the built Docker image for vulnerabilities and secrets. The filesystem scan above looks at the repository files, this one looks at what is actually inside the image (base image, OS packages, Python dependencies).
-
-Output: `scan-output/trivy-image.txt`, not committed.
-
-Same flags as CI: only fixable CRITICAL findings, and a non-zero exit code if any is found.
-
-## Unfixed vulnerabilities (`--ignore-unfixed`)
-
-Both Trivy scans in CI (filesystem and image) use `--ignore-unfixed`. Trivy then
-leaves out every vulnerability whose package has **no patched version available yet**.
-This filter applies to the scan itself, so those findings are missing from the
-report, the job summary counts and the Security tab, and not only from the gate.
-
-**Why we do it:** a failing gate should mean "there is something to fix".
-With an unfixed CVE there is nothing to do except wait for upstream, so
-gating on it would block every PR without giving anyone a way to unblock it.
-
-**The risk we accept:** the reports do not show the full exposure of the
-application. A package with a known, unpatched CVE looks clean in our artifacts.
-This is a documented limit, not a claim that these vulnerabilities do not exist.
-
-**How we keep it visible:** run the scan without the flag to list the
-unfixed findings, and review them when bumping the base image or dependencies:
+**Command:**
 
 ```bash
-TRIVY_VERSION=0.77.0
-
-mkdir -p scan-output
-
-# 1. Build the image (same tag as in CI)
-docker build -t vampi:ci .
-
-# 2. Scan it. The Docker socket lets Trivy read the local image.
-docker run --rm \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  -v trivy-cache:/root/.cache/ \
-  -v "$PWD:/work" -w /work \
-  aquasec/trivy:${TRIVY_VERSION} \
-  image \
-    --scanners vuln,misconfig,secret \
-    --severity HIGH,CRITICAL \
-    --image-config-scanners secret \
-    --ignore-unfixed \
-    --exit-code 1 \
-    --format table \
-    --output scan-output/trivy-image.txt \
-    vampi:ci
+./scripts/scans.sh trivy
 ```
 
-To list only the unfixed ones, check the `Fixed Version` column: it is empty
-for them. For the image scan, use the same command with `image vampi:ci`
-and the Docker socket mounted, as in the section above.
+**Output:** `reports/trivy-YYYY-MM-DD_HH-MM.txt` (committed deliverable).
 
-If an unfixed CVE affects a component the application really uses,
-write it down as security debt: the CVE id, the risk for this application,
-and why it cannot be fixed yet (no upstream patch).
+### Trivy (image)
 
-To see more than CI blocks on, use `--severity HIGH,CRITICAL`, or remove `--ignore-unfixed` to also list vulnerabilities that have no fix yet.
+Scans the built Docker image for vulnerabilities and secrets. Unlike the filesystem scan, this examines what is actually inside the image, including the base image, OS packages and Python dependencies.
 
-## Semgrep (SAST)
-
-Output: `scan-output/semgrep.sarif`, not committed.
+**Command:**
 
 ```bash
-SEMGREP_VERSION=1.188.0
-
-mkdir -p scan-output
-
-docker run --rm -v "$PWD:/src" -w /src \
-  semgrep/semgrep:${SEMGREP_VERSION} \
-  semgrep scan \
-    --config auto \
-    --config ./.semgrep \
-    --severity ERROR \
-    --sarif \
-    -o scan-output/semgrep.sarif \
-    .
+./scripts/scans.sh trivy-image
 ```
 
-Add `--config ./.semgrep` once custom rules exist in that folder.
+**Output:** `scan-output/trivy-image.txt` (not committed).
 
-## Gitleaks (secrets)
+Uses the same flags as CI: only fixable CRITICAL findings, with a non-zero exit code if any are found.
 
-Output: `scan-output/gitleaks.json`, not committed. Secrets are redacted.
+### Unfixed vulnerabilities
 
-Working tree only:
+Both Trivy scans in CI (filesystem and image) use `--ignore-unfixed`. Trivy therefore excludes vulnerabilities for which no patched version is available.
+
+**Why we do it:** a failing gate should mean there is something to fix. An unfixed CVE has no available upstream patch, so gating on it could block every PR without providing a way to unblock it.
+
+**The risk we accept:** reports do not show the full exposure of the application. A package with a known, unpatched CVE may be absent from our artifacts. This is a documented limitation, not a claim that these vulnerabilities do not exist.
+
+**How we keep it visible:** use the following commands to list vulnerabilities that CI excludes:
 
 ```bash
-GITLEAKS_VERSION=8.30.1
-
-mkdir -p scan-output
-
-docker run --rm \
-  -v "$PWD:/repo" \
-  ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION} \
-  dir /repo --redact --verbose \
-  --report-format json --report-path /repo/scan-output/gitleaks.json
+./scripts/scans.sh trivy-unfixed
+./scripts/scans.sh trivy-image-unfixed
 ```
 
-Full git history (a secret removed from the code can still live in history):
+Review these findings when updating the base image or dependencies.
+
+If an unfixed CVE affects a component the application actually uses, document it as security debt:
+
+- CVE identifier.
+- Risk for this application.
+- Why it cannot be fixed yet (no upstream patch).
+
+### Semgrep (SAST)
+
+Static Application Security Testing. Analyzes source code for security issues using Python, Flask, Dockerfile, GitHub Actions, secrets and OWASP rulesets.
+
+**Command:**
 
 ```bash
-GITLEAKS_VERSION=8.30.1
-
-mkdir -p scan-output
-
-docker run --rm \
-  -v "$PWD:/repo" \
-  ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION} \
-  git /repo --redact --verbose \
-  --report-format json --report-path /repo/scan-output/gitleaks-history.json
+./scripts/scans.sh semgrep
 ```
 
-## Hadolint (Dockerfile lint)
+**Output:** `scan-output/semgrep.sarif` (not committed).
 
-Available once a Dockerfile exists (containerization phase). Output: terminal only.
+Custom rules can be added to `.semgrep`.
+
+### Gitleaks (secrets)
+
+Scans for accidentally committed secrets.
+
+**Working tree scan:**
 
 ```bash
-HADOLINT_VERSION=2.16.1
-docker run --rm -i hadolint/hadolint:v${HADOLINT_VERSION} hadolint --failure-threshold warning - < Dockerfile
+./scripts/scans.sh gitleaks
 ```
 
-## ZAP (DAST, API scan)
-
-Starts the app with an empty database, registers a normal user (`name1`),
-logs in, and scans every route of `openapi_specs/openapi3.yml` with that
-user's token. Needs Docker Compose, `curl`, `jq` and `openssl`.
-
-Script is written in [zap_scan.sh](./zap_scan.sh) and is executable in bash
+**Full Git history scan:**
 
 ```bash
-chmod +x docs/zap_scan.sh
-./docs/zap_scan.sh
+./scripts/scans.sh gitleaks-history
 ```
 
-Takes about 5 minutes and prints nothing while ZAP runs. Output:
-`scan-output/zap-report.html`, `.json` and `.md` (not committed).
+**Outputs:**
 
-The scan plan is `zap/plan.tmpl.yaml`. The script and CI both fill in the
-token and run it, so a local run and the pipeline do the same thing.
+- `scan-output/gitleaks.json`
+- `scan-output/gitleaks-history.json`
 
-After the scan the script prints the alerts and the HTTP status codes the
-app answered. If most codes are 401, the token was not accepted and the scan
-tested nothing: stop and look at the login step.
+Reports redact detected secrets and are not committed.
 
-The app is left running so you can read its logs
-(`docker compose -f docker-compose.yml -f docker-compose.dast.yml logs vampi-secure`).
-Stop it with the same command and `down -v`.
+A secret removed from the current source code may still exist in Git history, which is why both scans are useful.
 
-DAST reports findings but does not fail the CI job yet. Locally, nothing fails either.
+### Hadolint (Dockerfile lint)
 
-## Actionlint
+Checks Dockerfiles for common mistakes and best practices.
 
-Local only
+**Command:**
+
 ```bash
-ACTIONLINT_VERSION=1.7.12
-docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:${ACTIONLINT_VERSION}
+./scripts/scans.sh hadolint
 ```
+
+Available once a Dockerfile exists. Uses the warning failure threshold.
+
+### ZAP (DAST, API scan)
+
+Dynamic Application Security Testing against the running application.
+
+Starts the application with an empty database, registers a normal user (`name1`), logs in, and scans the routes described in `openapi_specs/openapi3.yml` using that user's token.
+
+**Command:**
+
+```bash
+./scripts/scans.sh zap
+```
+
+**Requirements:** Docker, Docker Compose, `curl`, `jq` and `openssl`.
+
+**Output:**
+
+- `scan-output/zap-report.html`
+- `scan-output/zap-report.json`
+- `scan-output/zap-report.md`
+
+Reports are not committed.
+
+The scan plan is `zap/plan.tmpl.yaml`. The script and CI both fill in the token and run it, so local and pipeline scans use the same plan.
+
+The script prints the alerts and HTTP status codes returned by the application after the scan.
+
+If most HTTP codes are 401, the token was not accepted and the scan did not properly test the API. Check the login step.
+
+The application is left running so you can inspect its logs:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dast.yml logs vampi-secure
+```
+
+Stop the application and remove its database with:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dast.yml down -v
+```
+
+DAST reports findings but does not fail the CI job yet. Locally, findings do not automatically fail the scan either.
+
+### Actionlint
+
+Checks GitHub Actions workflow syntax.
+
+**Command:**
+
+```bash
+./scripts/scans.sh actionlint
+```
+
+Local only.
 
 ## Tool versions
 
-Set these once per shell session. To bump a version, edit this block in a `chore/` PR.
+All pinned tool versions and image references are centralized in:
+
+`.github/versions.env`
+
+The scan script loads this file automatically. Do not define or duplicate tool versions in this documentation or individual scan scripts.
+
+To update a tool version, edit `versions.env` and update any other references that genuinely require synchronization, in a `chore/` PR.
+
+## Running all scans
 
 ```bash
-TRIVY_VERSION=0.77.0
-SEMGREP_VERSION=1.188.0
-HADOLINT_VERSION=2.16.1
-GITLEAKS_VERSION=8.30.1
-ZAP_IMAGE=ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+./scripts/scans.sh all
+```
+
+For available commands and usage:
+
+```bash
+./scripts/scans.sh help
 ```
