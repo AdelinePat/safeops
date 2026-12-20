@@ -2,6 +2,13 @@ name: scan-image
 
 on:
     workflow_call:
+        inputs:
+            report-name: # becomes the artifact name <tool>-report
+                type: string
+                default: trivy-image
+            upload-sarif:
+                type: string
+                default: "true"
 
 jobs:
     scan:
@@ -63,7 +70,8 @@ jobs:
               if: always()
               uses: ./.github/scan-report
               with:
-                  tool: trivy-image
+                  tool: ${{ inputs.report-name }}
+                  upload-sarif: ${{ inputs.upload-sarif }}
                   formats: "sarif json txt"
 
             - name: Job summary (findings per severity)
@@ -82,7 +90,6 @@ jobs:
                     done
                   } >> "$GITHUB_STEP_SUMMARY"
 
-            
             - name: Gate (fail on CRITICAL)
               env:
                   REPORT: ${{ steps.report.outputs.json }}

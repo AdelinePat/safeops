@@ -1,0 +1,47 @@
+name: cd
+
+on:
+    workflow_call:
+
+permissions:
+    contents: read
+
+jobs:
+    #   scan:
+    #     name: Image scan (release)
+    #     permissions:
+    #         contents: read
+    #         security-events: write
+    #     uses: ./.github/workflows/_scan-image.yml
+    #     with:
+    #         report-name: trivy-image-cd
+
+    publish:
+        # needs: scan
+        name: Publish to GHCR
+        permissions:
+            contents: read
+            packages: write
+        uses: ./.github/workflows/_publish.yml
+
+    sbom:
+        name: SBOM
+        needs: publish
+        permissions:
+            contents: write
+            packages: write
+            id-token: write
+            attestations: write
+        uses: ./.github/workflows/_sbom.yml
+        with:
+            image: ${{ needs.publish.outputs.image }}
+    # sign:
+    #     needs: publish
+    #     permissions:
+    #         packages: write
+    #         id-token: write
+
+    # verify:
+    #     needs: [sign, sbom]
+    #     permissions:
+    #         packages: read

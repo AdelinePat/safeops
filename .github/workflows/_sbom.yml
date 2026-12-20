@@ -1,0 +1,78 @@
+name: sbom
+
+on:
+    workflow_call:
+        inputs:
+            image:
+                description: Image reference pinned by digest (name@sha256:...)
+                type: string
+                required: true
+
+jobs:
+    sbom:
+        name: Generate SBOM
+        runs-on: ubuntu-latest
+        timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
+        permissions:
+            contents: read # checkout (local actions, versions.env)
+            packages: read # pull the image from GHCR
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Load tool versions
+              run: cat .github/versions.env >> "$GITHUB_ENV"
+
+            - name: Get Trivy from cache or pull and cache
+              uses: ./.github/cached-image
+              with:
+                  image: aquasec/trivy:${{ env.TRIVY_VERSION }}
+
+            - name: Log in to GHCR
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Pull the published image
+              env:
+                  IMAGE: ${{ inputs.image }}
+              run: docker pull "$IMAGE"
+
+            - name: Generate SBOM (CycloneDX)
+              env:
+                  IMAGE: ${{ inputs.image }}
+              run: |
+                  mkdir -p scan-output
+                  docker run --rm \
+                    -v /var/run/docker.sock:/var/run/docker.sock \
+                    -v "$PWD:/work" -w /work \
+                    "aquasec/trivy:${TRIVY_VERSION}" \
+                    image --format cyclonedx \
+                      --output scan-output/sbom.cdx.json \
+                      "$IMAGE"
+
+            - name: Report
+              id: report
+              if: always()
+              uses: ./.github/scan-report
+              with:
+                  tool: sbom
+                  formats: "cdx.json"
+                  upload-sarif: "false"
+
+            - name: Job summary (components)
+              env:
+                  FILE: scan-output/sbom-${{ steps.report.outputs.timestamp }}.cdx.json
+                  IMAGE: ${{ inputs.image }}
+              run: |
+                  {
+                    echo "### SBOM for \`$IMAGE\`"
+                    echo "| Component type | Count |"
+                    echo "|---|---|"
+                    jq -r '.components | group_by(.type)[] | "| \(.[0].type) | \(length) |"' "$FILE"
+                    echo "| **total** | $(jq '.components | length' "$FILE") |"
+                  } >> "$GITHUB_STEP_SUMMARY"

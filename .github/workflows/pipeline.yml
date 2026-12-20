@@ -1,0 +1,35 @@
+name: pipeline
+
+on:
+    pull_request:
+        branches: [main]
+    push:
+        branches: [main]
+        tags: ["v*"]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    ci:
+        name: CI
+        if: vars.SAFEOPS_CI_ENABLED == 'true'
+        permissions:
+            contents: read
+            security-events: write # ceiling for the SARIF uploads in sec_ci
+        uses: ./.github/workflows/sec_ci.yml
+
+    cd:
+        name: CD
+        needs: ci
+        if: >
+            vars.SAFEOPS_CI_ENABLED == 'true' &&
+            github.event_name != 'pull_request' &&
+            (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        permissions: # ceiling = union of sec_cd's jobs
+            contents: write
+            packages: write
+            id-token: write
+            attestations: write
+        uses: ./.github/workflows/sec_cd.yml
