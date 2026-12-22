@@ -2,252 +2,227 @@
 
 What the GitHub Actions pipeline runs, when, and why it is built this way.
 
-| Looking for                                         | Go to                                                    |
-| --------------------------------------------------- | -------------------------------------------------------- |
-| Which findings block, and why                       | [SECURITY.md](../../SECURITY.md#2-threshold-strategy)    |
-| Running the scans locally                           | [SCANS.md](SCANS.md)                                     |
-| Findings, accepted risks, false positives           | [SECURITY_AUDIT.md](SECURITY_AUDIT.md)                   |
-| Tool versions                                       | `.github/versions.env` (single source)                   |
-
-> **Scope:** this document covers the **CI** (`sec_ci.yml`) and the school mirror (`mirror.yml`). The **CD** (`sec_cd.yml`: publish, SBOM, signature, provenance) is not implemented yet; see section 5.
+| Looking for                               | Go to                                                 |
+| ----------------------------------------- | ----------------------------------------------------- |
+| Which findings block, and why             | [SECURITY.md](../../SECURITY.md#2-threshold-strategy) |
+| Running the scans locally                 | [SCANS.md](SCANS.md)                                  |
+| Findings, accepted risks, false positives | [SECURITY_AUDIT.md](SECURITY_AUDIT.md)                |
+| Tool versions                             | `.github/versions.env`                                |
 
 ## 1. Overview
 
-**Workflow:** GitHub flow. One long-lived branch, `main`, protected. Every change reaches it through a pull request (PR) that needs one approval from someone else. No `develop` or release branch.
-
-**Pipeline:** one entry workflow, `.github/workflows/sec_ci.yml` (named `ci`), which calls six reusable workflows:
+**CI** (`sec_ci.yml`) builds the image once, then scans and tests it. **CD** (`sec_cd.yml`) runs that same CI on `main`, then publishes the tested image, signs it, verifies it, and only then moves `latest`.
 
 ```mermaid
 flowchart LR
-    static["static<br/>(version-check, semgrep, trivy-fs, gitleaks, hadolint)"]
-    build["build<br/>(build image once, export as artifact)"]
-    integ["integration<br/>(Compose + integration tests)"]
-    scan["image-scan<br/>(Trivy on the image)"]
-    itests["image-tests<br/>(checks on the image itself)"]
-    dast["dast<br/>(authenticated ZAP API scan)"]
-    build --> integ
-    build --> scan
-    build --> itests
-    build --> dast
+    subgraph CI["CI (sec_ci.yml)"]
+        static["static<br/>5 scans of the repository"]
+        build["build<br/>image, once"]
+        build --> integration
+        build --> scan["image-scan"]
+        build --> itests["image-tests"]
+        build --> dast
+    end
+    subgraph CD["CD (sec_cd.yml, main only)"]
+        publish["publish<br/>tag = commit SHA"]
+        publish --> sign
+        publish --> sbom
+        publish --> provenance
+        sign --> verify
+        sbom --> verify
+        provenance --> verify
+        verify --> tag["tag<br/>latest"]
+    end
+    CI -->|all green| publish
 ```
 
-`static` and `build` start in parallel. `integration`, `image-scan`, `image-tests` and `dast` wait for `build`, then run in parallel. Nothing downstream rebuilds the image: they download and `docker load` the one produced by `build`.
+### What runs when
 
-### Files
+| Event                                                          | Runs                                                       |
+| -------------------------------------------------------------- | ---------------------------------------------------------- |
+| Push to a feature branch, no PR                                | nothing ([D1](#d1-no-scan-on-feature-branch-pushes))       |
+| Draft PR to `main`                                             | nothing until it is marked ready for review                |
+| PR to `main`, and every new commit on it                       | CI                                                         |
+| Merge to `main`                                                | CI, then CD. In parallel, the mirror to the school         |
+| Manual run (`workflow_dispatch`)                               | `ci`, `cd` or the mirror, on the chosen branch or tag      |
+| School mirror and forks (`SAFEOPS_CI_ENABLED` is not `true`)   | nothing ([D4](#d4-opt-in-switch-nothing-runs-on-the-school-mirror)) |
 
-| File                                       | Kind              | Job(s)                                                                | Role                                                                                                                                               |
-| ------------------------------------------ | ----------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.github/workflows/sec_ci.yml`             | Entry workflow    | `static`, `build`, `integration`, `image-scan`, `image-tests`, `dast` | Decides what runs and in which order. Contains no logic, only `uses:` and `needs:`.                                                                |
-| `.github/workflows/_scan-static.yml`       | Reusable workflow | `version-check`, `semgrep`, `trivy-fs`, `gitleaks`, `hadolint`        | Static analysis of the repository. No image needed.                                                                                                |
-| `.github/workflows/_build-image.yml`       | Reusable workflow | `build`                                                               | Builds the image once (`vampi:ci`) and uploads it as a workflow artifact (1 day).                                                                  |
-| `.github/workflows/_integration-tests.yml` | Reusable workflow | `integration`                                                         | Loads the artifact, starts the app with Docker Compose, runs the integration test container, then a separate rate-limit test on a fresh container. |
-| `.github/workflows/_scan-image.yml`        | Reusable workflow | `scan`                                                                | Loads the artifact and scans it with Trivy.                                                                                                        |
-| `.github/workflows/_image-tests.yml`       | Reusable workflow | `image-tests`                                                         | Loads the artifact and runs the tests in `tests/image` (Python standard library only, nothing to install on the runner).                           |
-| `.github/workflows/_dast.yml`              | Reusable workflow | `zap`                                                                 | Loads the artifact, starts the app, and runs an authenticated ZAP Automation Framework scan against it using the OpenAPI specification.            |
-| `.github/workflows/mirror.yml`             | Standalone        | `mirror`                                                              | Mirrors branches and tags to the school repository (see D4).                                                                                       |
-| `.github/cached-image/action.yml`          | Composite action  | n/a                                                                   | Restores a Docker image from the Actions cache, or pulls it once and caches it (see D8).                                                           |
-| `.github/scan-report/action.yml`           | Composite action  | n/a                                                                   | Timestamps a scan's report files, uploads them as an artifact, and optionally uploads the SARIF (see D7).                                          |
+The CI runs again on `main` for two reasons: the CD publishes the image built in that run, and GitHub Code Scanning compares the alerts of a PR to those of `main`.
 
-## 2. What runs when
+## 2. Jobs
 
-| Event                                                                     | Workflow     | Jobs                                                                  |
-| ------------------------------------------------------------------------- | ------------ | --------------------------------------------------------------------- |
-| Push to a feature branch, no PR                                           | none         | nothing (see D1)                                                      |
-| PR targeting `main` (opened, and on every new commit)                     | `sec_ci.yml` | `static`, `build`, `integration`, `image-scan`, `image-tests`, `dast` |
-| Push to `main` (the merge)                                                | `sec_ci.yml` | same six, plus `mirror.yml`                                           |
-| Manual run (`workflow_dispatch`)                                          | `sec_ci.yml` | same six, on the chosen branch                                        |
-| Any event where `SAFEOPS_CI_ENABLED` is not `true` (school mirror, forks) | none         | everything skipped (see D4)                                           |
+The two entry workflows contain no logic, only the order of the jobs. Each job lives in its own reusable workflow.
 
-Since `main` only receives merged PRs, the run on `main` is not a second review. It gives a baseline: GitHub Code Scanning compares PR alerts to the results of the default branch, so without it every alert would look new.
+### CI
 
-### What each job does
+| Job             | File (`.github/workflows/`) | Tool                                  | Works on                                                                             |
+| --------------- | --------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------ |
+| `version-check` | `_ci-scan-static.yml`       | `.security/scripts/check-versions.sh` | Tool versions repeated outside `.github/versions.env`                                |
+| `semgrep`       | `_ci-scan-static.yml`       | Semgrep + `.security/.semgrep/` rules | Source code, Dockerfile, workflows                                                   |
+| `trivy-fs`      | `_ci-scan-static.yml`       | Trivy (vuln, misconfig, secret)       | Repository files                                                                     |
+| `gitleaks`      | `_ci-scan-static.yml`       | Gitleaks                              | Full Git history                                                                     |
+| `hadolint`      | `_ci-scan-static.yml`       | Hadolint                              | Dockerfile                                                                           |
+| `build`         | `_ci-build-image.yml`       | Docker                                | Builds `vampi:ci` and shares it as an artifact ([D2](#d2-one-build-one-image))       |
+| `integration`   | `_ci-integration-tests.yml` | Docker Compose + pytest               | Running app, from the outside. The rate-limit test runs apart, on a fresh container  |
+| `image-scan`    | `_ci-scan-image.yml`        | Trivy (vuln, secret)                  | Built image                                                                          |
+| `image-tests`   | `_ci-image-tests.yml`       | Python `unittest`                     | Built image                                                                          |
+| `dast`          | `_ci-dast.yml`              | OWASP ZAP                             | Running app, from the OpenAPI spec ([D6](#d6-authenticated-dast))                    |
 
-| Job             | Tool                                  | Scope                               |
-| --------------- | ------------------------------------- | ----------------------------------- |
-| `version-check` | `.security/scripts/check-versions.sh` | Tool versions declared outside `.github/versions.env`. Only `.pre-commit-config.yaml` may repeat them. |
-| `semgrep`       | Semgrep + `.security/.semgrep/` rules | Source code, Dockerfile, workflows  |
-| `trivy-fs`      | Trivy (vuln, misconfig, secret)       | Repository files                    |
-| `gitleaks`      | Gitleaks                              | Full git history                    |
-| `hadolint`      | Hadolint                              | Dockerfile                          |
-| `integration`   | Docker Compose + test container       | Running app, from the outside       |
-| `image-scan`    | Trivy (vuln, secret)                  | Built image                         |
-| `image-tests`   | Python `unittest`                     | Built image                         |
-| `dast`          | OWASP ZAP Automation Framework        | Running app, using the OpenAPI spec |
+### CD
 
-Which findings fail each job, and why those levels: [SECURITY.md](../../SECURITY.md#2-threshold-strategy).
+| Job          | File (`.github/workflows/`) | What it does                                                                                       |
+| ------------ | --------------------------- | -------------------------------------------------------------------------------------------------- |
+| `publish`    | `_cd-publish.yml`           | Pushes the CI image to `ghcr.io/adelinepat/safeops:<commit SHA>` and passes its digest to the next jobs |
+| `sign`       | `_cd-sign.yml`              | Signs the digest with Cosign, keyless                                                              |
+| `sbom`       | `_cd-sbom.yml`              | Lists the components with Trivy (CycloneDX), attaches the signed list to the image                 |
+| `provenance` | `_cd-provenance.yml`        | Attests which commit and workflow built the image                                                  |
+| `verify`     | `_cd-verify.yml`            | Checks the signature, the SBOM attestation and the provenance                                      |
+| `tag`        | `_cd-tag.yml`               | Adds `latest`, plus the version when the run was started on a Git tag                              |
 
-Every scan job writes a timestamped report, uploads it as an artifact, and prints a per-severity table in the run summary (see D7). Static results are also uploaded as SARIF to the GitHub Security tab, one category per tool. ZAP reports are uploaded as a 14-day artifact and not as SARIF.
+What each proof guarantees, and how to check them yourself: [SECURITY.md](../../SECURITY.md#13-on-the-published-image-cd).
+
+**Publish a version:** push a Git tag, then start the CD on it. Pushing the tag alone runs nothing.
+
+```bash
+gh workflow run sec_cd.yml --ref v1.0.0
+```
+
+### Shared files
+
+| File                              | Role                                                                             |
+| --------------------------------- | -------------------------------------------------------------------------------- |
+| `.github/versions.env`            | Tool versions, single source ([D5](#d5-pinned-versions-and-least-privilege))     |
+| `.github/cached-image/action.yml` | Restores a tool image from the Actions cache, or pulls it once                   |
+| `.github/scan-report/action.yml`  | Timestamps and uploads the reports of a scan ([D7](#d7-every-scan-reports-gate-or-not)) |
+| `.github/workflows/mirror.yml`    | Copies branches and tags to the school repository ([D9](#d9-mirror-only-on-merge-to-main)) |
+| `.github/dependabot.yml`          | One grouped PR a month to update the actions, never to a release younger than 14 days |
 
 ## 3. Decisions and trade-offs
 
-### D1: PR-only triggers, no scan on feature branch pushes
+### D1: No scan on feature branch pushes
 
-**Decision:** the pipeline runs on PRs to `main` and on pushes to `main`. A push to a feature branch without a PR runs nothing.
+- **Decision:** the CI starts with a PR that is ready for review.
+- **Why:** the hooks already give earlier feedback, a scan on push would run twice once the PR is open, and only the PR run can block a merge.
+- **Trade-off:** a branch without a PR, or with a draft PR, is only checked by the [local hooks](../../SECURITY.md#11-local-pre-commit).
 
-**Options considered:**
+### D2: One build, one image
 
-1. Pipeline for PRs only (chosen).
-2. A second workflow running `static` on every push outside `main`, to catch issues earlier.
-
-**Why option 1:**
-
-- **It would not prevent exposure.** Every commit is mirrored to the school repository. A secret found by a branch-push scan is already on two remotes and must be rotated anyway. The scan would only tell us sooner.
-- **Early feedback is already covered locally.** The pre-commit hooks run Gitleaks, `detect-private-key` and Semgrep before a commit exists (see [SECURITY.md](../../SECURITY.md#11-local-pre-commit)). The Semgrep hook uses the same version and severity threshold as the CI job. That is cheaper and earlier than any CI run.
-- **Duplication.** Once a PR is open, each commit would trigger `static` twice (branch push and `pull_request`) for the same code, and two trigger files would need to stay in sync.
-- **Only the PR run can be enforced.** Branch protection requires checks from the PR run. A push-time scan would be informational only.
-- **The window is short.** In GitHub flow a branch exists to become a PR. Opening a draft PR early gives the same feedback from `sec_ci.yml`, with no extra workflow.
-
-**Trade-off:** someone who pushes a branch without a PR gets no automated feedback until the PR exists. Local hooks are the only control until then, and `--no-verify` skips them. CI is the control that cannot be skipped.
-
-**Revisit if:** the team grows, runner minutes stop being a constraint, or branches start living long without PRs.
-
-### D2: Build the image once, scan and test the same artifact
-
-**Decision:** `build` creates the image, exports it with `docker save`, and uploads it as an artifact (retention: 1 day, it is only needed during the run). `integration`, `image-scan`, `image-tests` and `dast` download it and `docker load` it. Docker Compose runs with `--no-build`, so it fails if the image is missing instead of silently rebuilding. For the integration tests, the Compose file's `build:` line is rewritten to `image: vampi:ci` at run time, so tests and scans target the same bytes.
-
-**Why:**
-
-- **Same bytes.** Trivy, ZAP and the tests check exactly the same image, not several builds that could differ (unpinned packages, a moving base tag).
-- **Less compute.** One build instead of one per job.
-
-**Measured effect (at the time DAST was the only consumer):** total run time went from 1m37 (two parallel builds) to 2m02 (build, transfer, then scans). We saved compute minutes, not waiting time. We kept the change for the guarantee above.
-
-**Limit for publishing:** the artifact lives for one day and only inside one workflow run, so a later CD run cannot reuse it. The CD builds its own image and scans that exact image before publishing it (see section 5).
+- **Decision:** `build` exports the image as an artifact. Every other job loads it, and the CD publishes it. Nothing rebuilds it: Compose runs with `--no-build`, so a missing image fails the job.
+- **Why:** what is scanned, tested, published and signed is the same image.
+- **Trade-off:** passing the artifact around takes longer than parallel builds (2m02 instead of 1m37 when measured), and it only lives for one day. The CD must therefore run the CI again rather than reuse the PR's image.
 
 ### D3: No gate job, required checks listed individually
 
-**Decision:** branch protection lists each required job by name. There is no aggregating `gate` job.
-
-**Why:** the pipeline decides what runs from its triggers and conditions. A job skipped because its condition was not met is not a failure, and GitHub counts a skipped required check as passing. A gate that fails on skipped jobs would contradict that, and a gate that tolerates skips adds a job and a rule for little value.
-
-**Consequence:** `build` must be in the required list. Without it, a failing `build` would skip `integration`, `image-scan`, `image-tests` and `dast`, those skips would count as passing, and a PR with a broken build could be merged.
-
-**Cost:** if a job is renamed, the required check must be renamed in the ruleset too. A gate job would have hidden that.
+- **Decision:** the ruleset lists each required job, without a final job that sums them up.
+- **Why:** GitHub counts a skipped check as passed. A summary job would have to either fail on normal skips or tolerate them.
+- **Consequence:** `build` must be required. If it fails, the jobs that need it are skipped, so they count as passed.
+- **Trade-off:** renaming a job means renaming its check in the ruleset.
 
 ### D4: Opt-in switch, nothing runs on the school mirror
 
-**Context:** the school repository is a private organization repository. We are not admins there, so we cannot configure branch protection, which the project requires. The pipeline therefore lives in a **personal GitHub repository, the source of truth** (the teacher is a contributor and can see it). The school repository is a mirror of it. The school uses self-hosted runners with their own configuration, so the pipeline would not run the same way there, and failing runs would use runner time that other students need.
+- **Context:** we are not admins of the school repository, so we cannot protect its `main`, and its shared runners are configured differently. The project therefore lives in this repository, which the teacher can see, and the school gets a copy.
+- **Decision:** `static`, `build` and `mirror` only run if the repository variable `SAFEOPS_CI_ENABLED` is `true`. All the other jobs, CD included, depend on them.
+- **Why:** the mirror copies commits, not settings. The variable does not exist at the school or in a fork, so everything is skipped there without using a runner.
+- **Risk:** if the variable is deleted here, every check is skipped and counts as passed (D3). A PR where everything is skipped means the variable is missing.
 
-**Decision:** `static` and `build` have `if: vars.SAFEOPS_CI_ENABLED == 'true'`, and so does the `mirror` job. `integration`, `image-scan`, `image-tests` and `dast` inherit it through `needs: build`. The variable is a repository variable (Settings, Secrets and variables, Actions, Variables) on the personal repository only.
+| Repository variable  | Value  | Used by                                                                     |
+| -------------------- | ------ | --------------------------------------------------------------------------- |
+| `SAFEOPS_CI_ENABLED` | `true` | The switch above                                                            |
+| `CI_MIN_TIMEOUT`     | `2`    | Static scans, image scan, image tests, all CD jobs (minutes)                |
+| `CI_MAX_TIMEOUT`     | `10`   | `build`, `integration`, `dast` (minutes)                                    |
 
-**Why it works:** `mirror.yml` copies commits, not repository settings, so on the school repository the variable does not exist and the condition is `false`. GitHub evaluates the condition before any runner is assigned: the jobs show as skipped and nothing runs on the school infrastructure. The default is "do nothing". The switch survives renaming or transferring the repository, and forks do not inherit it: a fork that wants the pipeline defines the variable itself.
+Set them in Settings → Secrets and variables → Actions → Variables. A fork that wants the pipeline defines all three. If a timeout is missing or is not a number, the jobs fail at startup with a `fromJSON` error.
 
-**Related variables:** job timeouts come from two repository variables, read with `fromJSON(vars.…)`, so they must exist on the personal repository and hold a number:
+### D5: Pinned versions and least privilege
 
-| Variable         | Value (minutes) | Jobs                                                |
-| ---------------- | --------------- | --------------------------------------------------- |
-| `CI_MIN_TIMEOUT` | 2               | Light jobs: static scans, image scan, image tests   |
-| `CI_MAX_TIMEOUT` | 10              | `build`, `integration`, DAST                        |
+| Rule                                                                   | Why                                                                |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Actions pinned to a commit SHA                                         | A tag can be moved to malicious code                               |
+| Scanners pinned to a version, ZAP and the Python base to a digest      | Same result today and tomorrow, locally and in CI                  |
+| Scanners run with `docker run`, not with marketplace actions           | One less third party in the trusted path                           |
+| Read-only token by default, each job asks for what it needs            | A compromised job can do little: only the CD can write packages    |
+| `persist-credentials: false` on every checkout                         | The token does not stay on disk                                    |
 
-**Risk:** these settings live in the repository, not in Git, so a change is not visible in a PR review. If `SAFEOPS_CI_ENABLED` is deleted or changed, every job is skipped and, as D3 says, skipped required checks count as passing. A PR where every check shows as skipped means the variable is missing.
+**Maintenance:** Dependabot updates the actions. The versions in `versions.env` are bumped by hand, in one `chore/` PR, together with their copies: `.pre-commit-config.yaml`, and both Dockerfiles for the Python image. `version-check` fails if one was forgotten.
 
-### D5: Pinned versions and action SHAs
+### D6: Authenticated DAST
 
-**Decision:**
+- **Decision:** ZAP attacks the API as a normal logged-in user, following `.security/zap/plan.tmpl.yaml` and the OpenAPI spec.
+- **Why:** without a token, ZAP would only test the public routes.
 
-- Third-party actions are pinned to a full commit SHA, with the version in a comment. This includes the actions inside the two composite actions.
-- Scanner images are pinned to an exact version (Semgrep, Trivy, Gitleaks, Hadolint), and the ZAP image by SHA256 digest.
-- The default `permissions` is `contents: read`. Each job asks for what it needs, and `security-events: write` goes only to jobs that upload SARIF.
-- Checkouts use `persist-credentials: false`.
-- Scanners run as `docker run` of the pinned image rather than through a marketplace action, which removes a third-party action from the trusted code path.
+| Step                | Detail                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 1. Start the app    | CI image with `.security/docker-compose.dast.yml`: longer token, rate limiter off, otherwise ZAP mostly gets 429 answers. Production and development keep it on |
+| 2. Create the user  | `name1` with a random password, then log in                                                                               |
+| 3. Check the token  | `GET /me` must answer 200, otherwise the job stops instead of scanning unauthenticated                                    |
+| 4. Add a book       | So that ZAP has a private resource to attack                                                                              |
+| 5. Scan             | ZAP runs the plan from the network of the app container. Its exit code fails the job, see the [thresholds](../../SECURITY.md#22-what-blocks)                      |
+| 6. Report           | Alerts per risk level and status codes of the app. Mostly 401 means the scan tested nothing                               |
 
-**Why:** a moving tag in a security pipeline is a supply chain risk and makes results impossible to reproduce. This is finding #23 in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+The scan password and the token are generated for each run and masked in the logs. The plan that contains the token is deleted before the upload. The fixed admin password of this job only exists in the throwaway container.
 
-**Maintenance:** scanner versions are declared in `.github/versions.env`; `.pre-commit-config.yaml` is the only other place that repeats them. The `version-check` job (and a pre-commit hook) fails when they drift. A bump is one `chore/` PR.
+### D7: Every scan reports, gate or not
 
-### D6: Authenticated DAST with the ZAP Automation Framework
+- **Decision:** each scan runs in four steps: scan without failing, upload the reports, print a table per severity in the run summary, and only then apply the threshold. ZAP is the exception: it sets the result itself, and the report steps run anyway.
+- **Why:** a failing run is precisely when the report is needed, and the reports are the evidence of the remediation work.
+- **One scan, several formats:** Trivy writes JSON, and the SARIF and text reports are converted from it.
+- **Trade-off:** the figures are not shown on the PR itself.
 
-**Decision:** the DAST workflow runs ZAP against the application as a normal registered user, using an Automation Framework plan and the current OpenAPI specification. The ZAP container shares the network namespace of the running app container (`--network container:vampi-secure`).
+| Output                                  | Where                                                              |
+| --------------------------------------- | ------------------------------------------------------------------ |
+| Findings per severity                   | Run summary                                                        |
+| Full reports, `<tool>-<UTC date>.<ext>` | Artifact `<tool>-report` (ZAP: 14 days, others: repository default) |
+| Alerts (SARIF)                          | GitHub Security tab, one category per tool. Not ZAP                |
+| List of components                      | Artifact `sbom-report`, and attached to the image                  |
 
-**How it works:**
+### D8: Under 10 minutes
 
-1. The workflow loads the image produced by `build`, then starts `vampi-secure` with `.security/docker-compose.dast.yml` and `--no-build`. That override file uses the CI image, sets a longer token lifetime (`tokentimetolive: 3600`) and turns the rate limiter off: ZAP would otherwise get mostly `429` responses and stop testing what is behind them. Production and dev keep the limiter on (#13).
-2. It waits for the application to respond.
-3. It registers a dedicated scan account (`name1`) with a random password, then logs in to obtain a token.
-4. It checks the token against `GET /me`. If the answer is not HTTP 200, the job stops rather than silently running an unauthenticated scan.
-5. It creates a book with the scan user's token so the scan has an authenticated resource to exercise.
-6. It renders the ZAP plan from `.security/zap/plan.tmpl.yaml`, substituting the token, and runs `zap.sh -cmd -autorun`.
-7. It adds to the run summary the number of alert types and instances per ZAP risk level, and the HTTP status codes the app answered (a wall of 401 means the scan tested nothing). It uploads the HTML, JSON and Markdown reports as a 14-day artifact, and cleans up the rendered plan and the Compose environment.
-
-**Security controls:**
-
-- The ZAP image is pinned by digest.
-- `SECRET_KEY`, the scan password and the token are generated for the run; password and token are masked in the logs.
-- The rendered plan contains the token, so it is removed at the end of the job (`if: always()`) before the reports are uploaded.
-- The workflow only has `contents: read`, because it does not publish SARIF.
-- The administrator credentials in the workflow environment bootstrap the disposable CI application only. ZAP does not use them, and they must not be reused anywhere else.
-
-**Why:** an unauthenticated scan cannot exercise endpoints that need a logged-in user. Validating the token first makes an authentication failure explicit instead of producing a scan that looks successful but only tested public endpoints.
-
-### D7: Reports and metrics are produced by every scan, gate or not
-
-**Decision:** every scan job follows the same four steps:
-
-1. **Scan once, never gate in the scan step.** The full output goes to `scan-output/`. For Trivy, the JSON is the source of truth and the SARIF and text formats are derived with `trivy convert`: no second scan.
-2. **Report** (composite action `scan-report`, `if: always()`): renames files to `<tool>-<YYYY-MM-DD_HH_MM>.<ext>` (UTC), uploads them as the artifact `<tool>-report`, and uploads the SARIF to the Security tab under the category `<tool>`.
-3. **Metrics:** a summary step reads the timestamped JSON with `jq` and writes a findings-per-severity table to the run summary (per risk level for ZAP, per level for Hadolint).
-4. **Gate:** a separate last step reads the same JSON and fails the job if the threshold is exceeded ([thresholds](../../SECURITY.md#2-threshold-strategy)).
-
-**Why:** the report and metrics must exist even when the job fails, because a failing run is when someone needs them. Splitting scan, report and gate also keeps each threshold to one readable line, and the reports are the evidence of remediation work.
-
-**Limits:** metrics are in the run summary and the artifacts, not in a PR comment or a badge. Artifacts follow the repository retention setting, except ZAP (14 days).
-
-### D8: Minutes budget: caching, parallel jobs, timeouts
-
-**Decision:**
-
-- Scanner images are cached as `docker save` tarballs in the Actions cache by the `cached-image` action (key: the image reference). A hit is a `docker load`, a miss pulls once and saves.
-- Independent jobs run in parallel. Each has a `timeout-minutes` (D4) so a hung job cannot burn minutes: one job once ran for 45 minutes because of a GitHub infrastructure incident, when it normally takes about a minute.
-- The artifact that carries the image is kept for 1 day.
-
-**Measured:** most jobs take about 1 minute; the longest, DAST, about 3m30. The subject asks for less than 10 minutes.
-
-**Trade-off:** runner time is billed per job, so many small parallel jobs cost more total minutes than one sequential job. We accept it because the subject asks for small separated jobs, and the cache removes most of the per-job setup time.
-
-**Not cached yet:** the ZAP and Gitleaks images are pulled on every run.
+- **Decision:** independent jobs run in parallel, most tool images are cached, and every job has a timeout.
+- **Why:** the project brief asks for a pipeline under 10 minutes, made of small separate jobs. The timeouts come from a GitHub incident that left a one-minute job hanging for 45 minutes.
+- **Measured on 2026-12-22:** about 4 minutes for the CI, 3 of them for the DAST, and under 6 minutes with the CD.
+- **Trade-off:** many small jobs use more runner minutes in total than one long job.
 
 ### D9: Mirror only on merge to main
 
-**Decision:** `mirror.yml` runs on pushes to `main` and on manual dispatch, not on every branch push.
+- **Decision:** the school repository is updated on each merge to `main`, or by a manual run.
+- **Why:** it only needs the merged state, and each run costs runner minutes.
+- **Trade-off:** a branch or a tag pushed alone reaches the school at the next merge.
 
-**Why:** every mirror run costs runner minutes on a free account, and the school repository only needs the merged state.
+### D10: `latest` only after verification
 
-**Trade-off:** feature branches and tags reach the school repository at the next merge to `main` (or a manual run).
+- **Decision:** the image is first published under its commit SHA. `latest` moves at the very end, once the signature, the SBOM and the provenance are verified.
+- **Why:** if a CD step fails, users of `latest` keep the previous verified image.
+- **Trade-off:** an image that failed the verification stays on GHCR under its commit SHA.
 
 ## 4. Required checks
 
-These go in the branch protection ruleset for `main` (setup: [CONTRIBUTING.md](../../CONTRIBUTING.md#6-branch-protection-rules)). GitHub names a called workflow's check `<caller job name> / <called job name>`, using the `name:` fields:
+To list in the ruleset of `main` ([its other rules](../../CONTRIBUTING.md#6-protection-of-main)):
 
-| Required check                                                              |
-| --------------------------------------------------------------------------- |
-| `SAST / Check pinned tool versions match .github/versions.env`              |
-| `SAST / Semgrep scan`                                                       |
-| `SAST / Vulnerability scan on filesystem`                                   |
-| `SAST / Secret scan on full history`                                        |
-| `SAST / Dockerfile scan`                                                    |
-| `Build / Build VAmPI image`                                                 |
-| `Tests / Integration regression tests`                                      |
-| `Image scan / Container image scan`                                         |
-| `Image tests / Image security tests`                                        |
-| `DAST / DAST scan with ZAP`                                                 |
+| Required check                                                 |
+| -------------------------------------------------------------- |
+| `SAST / Check pinned tool versions match .github/versions.env` |
+| `SAST / Semgrep scan`                                          |
+| `SAST / Vulnerability scan on filesystem`                      |
+| `SAST / Secret scan on full history`                           |
+| `SAST / Dockerfile scan`                                       |
+| `Build / Build VAmPI image`                                    |
+| `Tests / Integration regression tests`                         |
+| `Image scan / Container image scan`                            |
+| `Image tests / Image security tests`                           |
+| `DAST / DAST scan with ZAP`                                    |
 
-A check only shows in the ruleset's search box once it has run in the repository, so run the pipeline once before adding them. Renaming a job (`name:`) requires renaming its check here and in the ruleset.
+> **Status on 2026-12-22:** the list is still empty in the ruleset. A red check is visible on the PR but does not stop the merge yet: the reviewer does.
 
-## 5. Known limitations and future work
+The names come from the `name:` fields: `<job of sec_ci.yml> / <job of the called workflow>`. The ruleset only suggests a check once it has run in the repository.
 
-- **CD is not implemented.** Planned: `sec_cd.yml`, run on pushes to `main` and when a version tag (`v*.*.*`) is pushed. It checks that CI passed on that commit, builds and scans the image, publishes it to GHCR, generates the SBOM, signs the image keylessly with Cosign, attests the provenance, verifies the signature, and creates the release. A CD section will be added here once it exists.
-- **DAST findings are reported, but do not fail the job.** The job fails when the app or authentication setup fails, or when ZAP cannot complete. A green run does not prove the API has no vulnerabilities. Which ZAP rules or risk levels should block is not decided ([SECURITY.md](../../SECURITY.md#22-what-blocks)).
-- **DAST coverage depends on the plan and the OpenAPI specification.** Only the operations in the specification and in `.security/zap/plan.tmpl.yaml` are exercised.
-- **The scan uses one normal user.** Administrator-only functionality and differences between roles are not covered.
-- **`--ignore-unfixed` hides findings.** Both Trivy scans leave out vulnerabilities with no patched version ([why, and how to list them](../../SECURITY.md#23-unfixed-vulnerabilities)).
-- **No scan on pushes to feature branches** (D1).
-- **The guard depends on repository settings** (D4): `SAFEOPS_CI_ENABLED` and the two timeout variables. Check them first if a PR shows every check as skipped, or if a job fails at startup on a `fromJSON` error.
-- **Metrics are not shown on the PR itself.** They are in the run summary and the artifacts (D7).
-- **Draft PRs run the full pipeline.** Heavy jobs could be skipped on drafts if runner cost becomes a concern.
-- **The tag mirror is lazy.** `mirror.yml` runs on pushes to `main` only, so a tag pushed alone reaches the school repository at the next push to `main` or a manual run.
+## 5. Known limits and future work
 
-## 6. Related docs
-
-- [SECURITY.md](../../SECURITY.md): mechanisms and threshold strategy
-- [SECURITY_AUDIT.md](SECURITY_AUDIT.md): findings, accepted risks, false positives
-- [SCANS.md](SCANS.md): running the scans locally
+| Limit                                                                                                          | Next step                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| The DAST lets Medium alerts through ([why](../../SECURITY.md#22-what-blocks))                                  | Filter the Medium alerts explained in the [audit](SECURITY_AUDIT.md#3-false-positives-and-accepted-risks), then block on Medium |
+| The DAST scans as one normal user: admin routes and differences between roles are only covered by the tests    | Second scan with another user                                                                              |
+| The DAST only knows the routes of the OpenAPI spec                                                             | Check in a report that every route was reached                                                             |
+| Nothing runs between two merges, so a new CVE goes unnoticed                                                   | Weekly scheduled run on `main`                                                                             |
+| A manual CD run on another branch publishes that branch and moves `latest` to it                               | Restrict the `tag` job to `main` and version tags                                                          |
+| Dependabot does not follow pip packages or the base image                                                      | Add the `pip` and `docker` ecosystems                                                                      |
+| ZAP and Gitleaks images are pulled on every run                                                                | Use `cached-image` for them                                                                                |
