@@ -3,6 +3,7 @@ name: ci
 on:
     pull_request:
         branches: [main]
+        types: [opened, synchronize, reopened, ready_for_review]
     workflow_call:
     workflow_dispatch:
 
@@ -12,7 +13,7 @@ permissions:
 jobs:
     static:
         name: SAST
-        if: vars.SAFEOPS_CI_ENABLED == 'true'
+        if: vars.SAFEOPS_CI_ENABLED == 'true' && !github.event.pull_request.draft
         permissions:
             contents: read
             security-events: write
@@ -20,7 +21,7 @@ jobs:
 
     build:
         name: Build
-        if: vars.SAFEOPS_CI_ENABLED == 'true'
+        if: vars.SAFEOPS_CI_ENABLED == 'true' && !github.event.pull_request.draft
         permissions:
             contents: read
         uses: ./.github/workflows/_ci-build-image.yml
