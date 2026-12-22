@@ -9,7 +9,7 @@ Student DevSecOps project. We take over [VAmPI](https://github.com/erev0s/VAmPI)
 | **Starting point** | VAmPI at commit `f16052d`. VAmPI is not our work: credit goes to its authors. |
 | **What we changed** | The vulnerabilities are fixed, and the upstream `vulnerable=1\|0` switch is gone: only the hardened code runs. |
 | **What we added** | Security scans, tests, and an automated build, signature and publication of the image. |
-| **Repositories** | This one is the source of truth. The school repository is a [mirror where nothing runs](docs/security/PIPELINE.md#d4-opt-in-switch-nothing-runs-on-the-school-mirror). |
+| **Repositories** | This one is the source of truth. The school repository is a [mirror where nothing runs](docs/security/PIPELINE.md#source-repository-and-school-mirror). |
 
 ## 1. What the application does
 
@@ -158,8 +158,8 @@ Each piece of information lives in one file; the others link to it.
 | [README.md](README.md)                               | What the project is, routes, configuration, how to run it      |
 | [SECURITY.md](SECURITY.md)                           | Security mechanisms, what blocks and why                       |
 | [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md) | Findings, fixes, accepted risks, false positives               |
-| [PIPELINE.md](docs/security/PIPELINE.md)             | CI/CD jobs, triggers, required checks, design decisions        |
-| [SCANS.md](docs/security/SCANS.md)                   | Running the scans locally                                      |
+| [PIPELINE.md](docs/security/PIPELINE.md)             | CI/CD files, jobs, triggers, required checks, decisions        |
+| [SCANS.md](docs/security/SCANS.md)                   | Running the scans locally, steps of the ZAP scan               |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md)              | Components and data flow                                       |
 | [tests/README.md](tests/README.md)                   | What the tests cover, and how to run them                      |
 | [CONTRIBUTING.md](CONTRIBUTING.md)                   | Branches, commits, reviews, hooks setup, protection of `main`  |

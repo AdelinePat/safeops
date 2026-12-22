@@ -5,51 +5,52 @@ Same tools and versions as the [CI](PIPELINE.md#ci), to check a fix before pushi
 From the repository root:
 
 ```bash
-./.security/scripts/scans.sh <command>
+./.security/scripts/scans.sh help      # list the scans
+./.security/scripts/scans.sh <scan>
 ```
 
-Every tool runs in Docker, there is no scanner to install. Only `zap` also calls `curl`, `jq` and `openssl` on your machine, to create the scan user.
+Every scanner runs in Docker, there is no scanner to install. The exact commands and options are in [scans.sh](../../.security/scripts/scans.sh). Only `zap` also calls `curl`, `jq` and `openssl` on your machine, to create the scan user.
 
-## Commands
+## Reports
 
-| Command          | Scans                                                         | Report                                        | Local result                                         |
-| ---------------- | ------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------- |
-| `trivy-fs`       | Repository: dependencies, misconfigurations, secrets          | `reports/trivy-<date>.txt`                    | Never fails. Shows unfixed CVEs too, unlike the CI   |
-| `trivy-image`    | Builds `vampi:ci`, then scans it: base image, packages, secrets | `scan-output/trivy-image-<date>.txt`        | Fails on fixable HIGH and CRITICAL, stricter than the CI |
-| `semgrep`        | Source code, with the public rules (Python, Flask, Dockerfile, GitHub Actions, secrets, OWASP Top 10) and ours in `.security/.semgrep/` | `scan-output/semgrep-<date>.sarif`            | Never fails                                          |
-| `gitleaks`       | Full Git history. Secrets are redacted in the report          | `scan-output/gitleaks-history-<date>.json`    | Fails on any leak                                    |
-| `hadolint`       | `Dockerfile`                                                  | Terminal                                      | Same as the CI                                       |
-| `zap`            | Running API, as a logged-in user ([details](#zap))            | `scan-output/zap-<date>.{html,json,md}`       | Never fails: read the alerts it prints               |
-| `actionlint`     | GitHub Actions workflows. Not run in CI                       | Terminal                                      | Fails on any error                                   |
-| `check-versions` | Tool versions repeated outside `.github/versions.env`         | Terminal                                      | Same as the CI                                       |
-| `all`            | Everything above except `check-versions`                      |                                               |                                                      |
-| `help`           | Usage                                                         |                                               |                                                      |
+| Folder         | Content                                    | In Git                                                                    |
+| -------------- | ------------------------------------------ | ------------------------------------------------------------------------- |
+| `reports/`     | `trivy-fs`                                 | Yes: add the new report to the PR when a change affects the findings      |
+| `scan-output/` | `trivy-image`, `semgrep`, `gitleaks`, `zap` | No, ignored                                                              |
 
-- `reports/` is committed: add the new Trivy report to the PR when a change affects the findings.
-- `scan-output/` is ignored by Git.
+The other scans print their result in the terminal.
+
+## Differences with the CI
+
+- `trivy-fs`, `semgrep` and `zap` never fail on a finding: read the report.
+- `trivy-image` is stricter: it also fails on HIGH.
+- `actionlint` only runs locally.
 
 ## Unfixed vulnerabilities
 
-The CI hides the CVEs without a patched version ([why](../../SECURITY.md#23-unfixed-vulnerabilities)). Check them when updating the base image or the dependencies.
+The CI hides the CVEs without a patched version ([why](../../SECURITY.md#23-unfixed-vulnerabilities)). Check them when updating the base image or the dependencies:
 
-| Where      | How to list them                                                      |
-| ---------- | --------------------------------------------------------------------- |
-| Repository | `trivy-fs`: the rows with an empty "Fixed Version"                    |
-| Image      | The command below, after `docker build -t vampi:ci .`                 |
-
-```bash
-source .github/versions.env
-docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/ \
-  "aquasec/trivy:${TRIVY_VERSION}" image --ignore-status fixed vampi:ci
-```
+- **Repository:** `trivy-fs` shows them, with an empty "Fixed Version".
+- **Image:** remove `--ignore-unfixed` from `trivy_image` in `scans.sh` for one run of `trivy-image`, without committing the change. It lists HIGH and CRITICAL only.
 
 ## ZAP
 
-Deletes the local Compose volumes, starts the application with an empty database, then runs the same plan as the CI ([how it works](PIPELINE.md#d6-authenticated-dast)). It takes about 4 minutes and prints nothing in the middle.
+> **Deletes your local database:** the scan removes the Compose volumes to start from an empty application.
 
-At the end it prints the alerts and the HTTP status codes of the application, to read as in the [CI report](PIPELINE.md#d6-authenticated-dast).
+The CI job follows the same steps, on the image it has just built.
 
-The application keeps running so that you can read its logs. To read them, then stop it:
+| Step               | Detail                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| 1. Start the app   | With `.security/docker-compose.dast.yml`: longer token, and rate limiter off, otherwise ZAP mostly gets 429 answers. Production and development keep it on |
+| 2. Create the user | `name1`, a normal user with a random password, then log in                                                                |
+| 3. Check the token | `GET /me` must answer 200, otherwise the scan stops instead of running unauthenticated                                    |
+| 4. Add a book      | So that ZAP has a private resource to attack                                                                              |
+| 5. Scan            | ZAP follows `.security/zap/plan.tmpl.yaml` and the OpenAPI spec. About 4 minutes, and nothing is printed in the middle     |
+| 6. Report          | Alerts found, and status codes of the app. Mostly 401 means the scan tested nothing                                       |
+
+The plan that contains the token is deleted at the end. In CI, the password and the token are also masked in the logs, and the fixed admin password of the job only exists in the throwaway container.
+
+Locally, the application keeps running so that you can read its logs. To read them, then stop it:
 
 ```bash
 docker compose -f docker-compose.yml -f .security/docker-compose.dast.yml logs vampi-secure
