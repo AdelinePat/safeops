@@ -88,11 +88,19 @@ The reviewer checks that:
 - Install the pre-commit hooks once after cloning. Never bypass them with `--no-verify` or `SKIP=...`.
 - Run the scan that found a vulnerability before and after the fix, so that the PR can show the effect: [SCANS.md](docs/security/SCANS.md).
 
-```bash
-brew install pre-commit        # macOS
-sudo apt install pre-commit    # Debian/Ubuntu
-sudo pacman -S pre-commit      # Arch Linux
+Install pre-commit:
 
+| System                     | Command                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| macOS                      | `brew install pre-commit`                                                                                     |
+| Debian, Ubuntu             | `sudo apt install pre-commit`                                                                                 |
+| Fedora                     | `sudo dnf install pre-commit`                                                                                 |
+| Arch Linux                 | `sudo pacman -S pre-commit`                                                                                   |
+| Windows, any other system  | `uv tool install pre-commit`, with [uv](https://docs.astral.sh/uv/getting-started/installation/). It brings its own Python |
+
+Then, from the project root:
+
+```bash
 pre-commit install             # once per clone
 pre-commit run --all-files     # check that everything works
 ```
