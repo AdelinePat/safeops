@@ -1,4 +1,4 @@
-name: scan-static
+name: SAST
 
 on:
     workflow_call:
