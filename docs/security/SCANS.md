@@ -8,7 +8,7 @@ From the repository root:
 ./.security/scripts/scans.sh <command>
 ```
 
-Needs Docker. `zap` also needs `curl`, `jq` and `openssl`.
+Every tool runs in Docker, there is no scanner to install. Only `zap` also calls `curl`, `jq` and `openssl` on your machine, to create the scan user.
 
 ## Commands
 

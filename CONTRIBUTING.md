@@ -91,6 +91,7 @@ The reviewer checks that:
 ```bash
 brew install pre-commit        # macOS
 sudo apt install pre-commit    # Debian/Ubuntu
+sudo pacman -S pre-commit      # Arch Linux
 
 pre-commit install             # once per clone
 pre-commit run --all-files     # check that everything works

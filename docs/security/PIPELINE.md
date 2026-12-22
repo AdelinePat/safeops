@@ -83,6 +83,8 @@ What each proof guarantees, and how to check them yourself: [SECURITY.md](../../
 
 **Publish a version:** push a Git tag, then start the CD on it. Pushing the tag alone runs nothing.
 
+On GitHub: Actions, `cd`, "Run workflow", then choose the tag. Or with the GitHub CLI:
+
 ```bash
 gh workflow run sec_cd.yml --ref v1.0.0
 ```
