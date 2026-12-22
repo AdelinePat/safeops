@@ -7,6 +7,9 @@ on:
                 description: Image reference pinned by digest (name@sha256:...)
                 type: string
                 required: true
+            version:
+                type: string
+                required: false # empty = only tag latest
 
 jobs:
     tag:
@@ -23,23 +26,27 @@ jobs:
                   username: ${{ github.actor }}
                   password: ${{ secrets.GITHUB_TOKEN }}
 
-            - name: Add version and latest tags
+            - name: Add image tags
               env:
                   IMAGE: ${{ inputs.image }}
-                  VERSION: ${{ github.ref_name }}
+                  VERSION: ${{ inputs.version }}
               run: |
                   repo="${IMAGE%@*}"
-                  docker buildx imagetools create \
-                    --tag "$repo:$VERSION" \
-                    --tag "$repo:latest" \
-                    "$IMAGE"
+                  tags=(--tag "$repo:latest")
+                  if [ -n "$VERSION" ]; then
+                      tags+=(--tag "$repo:$VERSION")
+                  fi
+                  docker buildx imagetools create "${tags[@]}" "$IMAGE"
 
             - name: Summary
               env:
                   IMAGE: ${{ inputs.image }}
-                  VERSION: ${{ github.ref_name }}
+                  VERSION: ${{ inputs.version }}
               run: |
                   {
-                    echo "### Release tags"
-                    echo "- \`$VERSION\` and \`latest\` now point to \`$IMAGE\`"
+                      echo "### Release tags"
+                      echo "- \`latest\` now points to \`$IMAGE\`"
+                      if [ -n "$VERSION" ]; then
+                      echo "- \`$VERSION\` also points to it"
+                      fi
                   } >> "$GITHUB_STEP_SUMMARY"
