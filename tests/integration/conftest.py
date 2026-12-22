@@ -34,7 +34,7 @@ def api():
     try:
         client.get("/")
     except requests.ConnectionError:
-        pytest.exit(f"App not reachable at {APP_URL}: start it first (see docs/tests/README.md)", 2)
+        pytest.exit(f"App not reachable at {APP_URL}: start it first (see tests/README.md)", 2)
     return client
 
 
