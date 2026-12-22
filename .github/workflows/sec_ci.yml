@@ -3,8 +3,8 @@ name: ci
 on:
     pull_request:
         branches: [main]
-    push:
-        branches: [main]
+        types: [opened, synchronize, reopened, ready_for_review]
+    workflow_call:
     workflow_dispatch:
 
 permissions:
@@ -13,25 +13,25 @@ permissions:
 jobs:
     static:
         name: SAST
-        if: vars.SAFEOPS_CI_ENABLED == 'true'
+        if: vars.SAFEOPS_CI_ENABLED == 'true' && !github.event.pull_request.draft
         permissions:
             contents: read
             security-events: write
-        uses: ./.github/workflows/_scan-static.yml
+        uses: ./.github/workflows/_ci-scan-static.yml
 
     build:
         name: Build
-        if: vars.SAFEOPS_CI_ENABLED == 'true'
+        if: vars.SAFEOPS_CI_ENABLED == 'true' && !github.event.pull_request.draft
         permissions:
             contents: read
-        uses: ./.github/workflows/_build-image.yml
+        uses: ./.github/workflows/_ci-build-image.yml
 
     integration:
         name: Tests
         needs: build
         permissions:
             contents: read
-        uses: ./.github/workflows/_integration-tests.yml
+        uses: ./.github/workflows/_ci-integration-tests.yml
 
     image-scan:
         name: Image scan
@@ -39,18 +39,18 @@ jobs:
         permissions:
             contents: read
             security-events: write
-        uses: ./.github/workflows/_scan-image.yml
+        uses: ./.github/workflows/_ci-scan-image.yml
 
     image-tests:
         name: Image tests
         needs: build
         permissions:
             contents: read
-        uses: ./.github/workflows/_image-tests.yml
+        uses: ./.github/workflows/_ci-image-tests.yml
 
     dast:
         name: DAST
         needs: build
         permissions:
             contents: read
-        uses: ./.github/workflows/_dast.yml
+        uses: ./.github/workflows/_ci-dast.yml

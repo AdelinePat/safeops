@@ -5,7 +5,7 @@ on:
 
 env:
     APP_URL: http://127.0.0.1:5001
-    COMPOSE: docker compose -f docker-compose.yml -f docker-compose.dast.yml
+    COMPOSE: docker compose -f docker-compose.yml -f .security/docker-compose.dast.yml
     # needed by the app container at startup (it creates the admin account); not used by the scan
     ADMIN_USERNAME: admin
     ADMIN_PASSWORD: admin-password
@@ -96,7 +96,7 @@ jobs:
             - name: Prepare the ZAP plan
               run: |
                   mkdir -p scan-output
-                  sed "s|__TOKEN__|$TOKEN|" zap/plan.tmpl.yaml > scan-output/plan.yaml
+                  sed "s|__TOKEN__|$TOKEN|" .security/zap/plan.tmpl.yaml > scan-output/plan.yaml
                   chmod a+w scan-output scan-output/*
 
             - name: Run ZAP

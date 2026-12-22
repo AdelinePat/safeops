@@ -1,5 +1,5 @@
 # ---------- Builder: install dependencies ----------
-FROM python:3.12.16-alpine AS builder
+FROM python:3.12.16-alpine3.25@sha256:8c37df459620ab644e3142a181e01740087b8ad1b0fe52b82529949098fb8e10 AS builder
 
 WORKDIR /build
 
@@ -11,7 +11,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # ---------- Runtime: app only, non-root ----------
-FROM python:3.12.16-alpine AS runtime
+FROM python:3.12.16-alpine3.25@sha256:8c37df459620ab644e3142a181e01740087b8ad1b0fe52b82529949098fb8e10 AS runtime
 
 ARG UID=10001
 RUN addgroup -S -g ${UID} vampi-user && adduser -S -u ${UID} -G vampi-user vampi-user

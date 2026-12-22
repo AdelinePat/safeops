@@ -1,0 +1,77 @@
+name: cd
+
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    ci:
+        name: CI
+        permissions:
+            contents: read
+            security-events: write
+        uses: ./.github/workflows/sec_ci.yml
+    publish:
+        needs: ci
+        name: Publish to GHCR
+        permissions:
+            contents: read
+            packages: write
+        uses: ./.github/workflows/_cd-publish.yml
+
+    sbom:
+        name: SBOM
+        needs: publish
+        permissions:
+            contents: read
+            packages: write
+            id-token: write
+        uses: ./.github/workflows/_cd-sbom.yml
+        with:
+            image: ${{ needs.publish.outputs.image }}
+
+    sign:
+        name: Sign package (image)
+        needs: publish
+        permissions:
+            packages: write
+            id-token: write
+        uses: ./.github/workflows/_cd-sign.yml
+        with:
+            image: ${{ needs.publish.outputs.image }}
+
+    provenance:
+        name: Provenance
+        needs: publish
+        permissions:
+            contents: read
+            packages: write
+            id-token: write
+            attestations: write
+        uses: ./.github/workflows/_cd-provenance.yml
+        with:
+            image: ${{ needs.publish.outputs.image }}
+
+    verify:
+        name: Verify
+        needs: [publish, sign, sbom, provenance]
+        permissions:
+            packages: read
+            attestations: read
+        uses: ./.github/workflows/_cd-verify.yml
+        with:
+            image: ${{ needs.publish.outputs.image }}
+    
+    tag:
+        name: Release tags
+        needs: [publish, verify]
+        permissions:
+            packages: write
+        uses: ./.github/workflows/_cd-tag.yml
+        with:
+            image: ${{ needs.publish.outputs.image }}
+            version: ${{ github.ref_type == 'tag' && github.ref_name || '' }}

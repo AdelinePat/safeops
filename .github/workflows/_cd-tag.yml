@@ -1,0 +1,52 @@
+name: tag
+
+on:
+    workflow_call:
+        inputs:
+            image:
+                description: Image reference pinned by digest (name@sha256:...)
+                type: string
+                required: true
+            version:
+                type: string
+                required: false # empty = only tag latest
+
+jobs:
+    tag:
+        name: Tag image (version and latest)
+        runs-on: ubuntu-latest
+        timeout-minutes: ${{ fromJSON(vars.CI_MIN_TIMEOUT) }}
+        permissions:
+            packages: write
+        steps:
+            - name: Log in to GHCR
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Add image tags
+              env:
+                  IMAGE: ${{ inputs.image }}
+                  VERSION: ${{ inputs.version }}
+              run: |
+                  repo="${IMAGE%@*}"
+                  tags=(--tag "$repo:latest")
+                  if [ -n "$VERSION" ]; then
+                      tags+=(--tag "$repo:$VERSION")
+                  fi
+                  docker buildx imagetools create "${tags[@]}" "$IMAGE"
+
+            - name: Summary
+              env:
+                  IMAGE: ${{ inputs.image }}
+                  VERSION: ${{ inputs.version }}
+              run: |
+                  {
+                      echo "### Release tags"
+                      echo "- \`latest\` now points to \`$IMAGE\`"
+                      if [ -n "$VERSION" ]; then
+                      echo "- \`$VERSION\` also points to it"
+                      fi
+                  } >> "$GITHUB_STEP_SUMMARY"

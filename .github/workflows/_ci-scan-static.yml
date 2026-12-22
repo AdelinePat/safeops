@@ -20,8 +20,8 @@ jobs:
               run: cat .github/versions.env >> "$GITHUB_ENV"
 
             - name: Check pinned tool versions match .github/versions.env
-              run: bash scripts/check-versions.sh
-              
+              run: bash .security/scripts/check-versions.sh
+
     semgrep:
         name: Semgrep scan
         runs-on: ubuntu-latest
@@ -55,7 +55,7 @@ jobs:
                       --config p/github-actions \
                       --config p/secrets \
                       --config p/owasp-top-ten \
-                      --config ./.semgrep \
+                      --config ./.security/.semgrep \
                       --sarif-output=scan-output/semgrep.sarif \
                       --json-output=scan-output/semgrep.json \
                       --text-output=scan-output/semgrep.txt \
@@ -122,7 +122,7 @@ jobs:
                   }
                   # 1. scan once, everything, JSON is the source of truth
                   trivy fs --scanners vuln,misconfig,secret \
-                    --ignorefile .trivyignore.yaml \
+                    --ignorefile .security/.trivyignore.yaml \
                     --ignore-unfixed \
                     --format json --output scan-output/trivy-fs.json .
                   # 2. derive the other formats from the JSON (no rescan)
@@ -187,6 +187,7 @@ jobs:
                     docker run --rm --user "$(id -u):$(id -g)" \
                       -v "$PWD:/repo" \
                       "ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION}" \
+                      --config /repo/.security/.gitleaks.toml \
                       git /repo --redact --exit-code 0 "$@"
                   }
                   # human-readable console output -> txt

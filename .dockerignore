@@ -27,8 +27,13 @@ scan-output/**
 reports/**
 zap/**
 
+# Ignore scan security configuration
+.security/**
+
 # Linting / pre-commit
 .pre-commit-config.yaml
+**/.semgrep/**
+**/.semgrep/
 .semgrep/**
 
 # Tests (run from outside the container, never shipped)

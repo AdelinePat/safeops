@@ -1,0 +1,17 @@
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/cached-image
+      - /.github/scan-report
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]     # one PR for all action updates
+    cooldown:
+      default-days: 14      # skip very fresh releases
+    commit-message:
+      prefix: ci            # matches your commit convention

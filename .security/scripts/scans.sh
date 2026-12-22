@@ -16,7 +16,7 @@ function trivy_fs() {
     aquasec/trivy:${TRIVY_VERSION} \
     fs \
         --scanners vuln,misconfig,secret \
-        --ignorefile .trivyignore.yaml \
+        --ignorefile .security/.trivyignore.yaml \
         --format table \
         --output "reports/trivy-${DATE}.txt" \
         .
@@ -49,6 +49,9 @@ function trivy_image() {
 function semgrep() {
     mkdir -p scan-output
 
+    echo "Custom Semgrep rules:"
+    ls -la ./.security/.semgrep
+
     docker run --rm -v "$PWD:/src" -w /src \
         semgrep/semgrep:${SEMGREP_VERSION} \
         semgrep scan \
@@ -58,8 +61,7 @@ function semgrep() {
         --config p/github-actions \
         --config p/secrets \
         --config p/owasp-top-ten \
-        --config ./.semgrep \
-        # --error \
+        --config ./.security/.semgrep \
         --sarif \
         -o scan-output/semgrep-${DATE}.sarif \
         .
@@ -71,6 +73,7 @@ function gitleaks() {
     docker run --rm \
     -v "$PWD:/repo" \
     ghcr.io/gitleaks/gitleaks:v${GITLEAKS_VERSION} \
+    --config /repo/.security/.gitleaks.toml \
     git /repo --redact --verbose \
     --report-format json --report-path /repo/scan-output/gitleaks-history-${DATE}.json
 }
@@ -82,12 +85,18 @@ function hadolint() {
 
 function zap_scan() {
     chmod +x docs/zap_scan.sh
-    ./scripts/zap_scan.sh
+    ./.security/scripts/zap_scan.sh $DATE
 }
 
 function actionlint() {
     docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:${ACTIONLINT_VERSION}
 }
+
+function check_versions() {
+    chmod +x ./.security/scripts/check-versions.sh
+    ./.security/scripts/check-versions.sh
+}
+
 
 show_help() {
     cat << EOF
@@ -117,6 +126,8 @@ AVAILABLE COMMANDS:
                     against the API using OWASP ZAP.
 
     actionlint      Validate GitHub Actions workflow files.
+
+    check-versions   Check duplicate declaration of tool versions
 
     all             Run all available security scans.
 
@@ -172,6 +183,9 @@ case "$SCAN" in
         ;;
     actionlint)
         actionlint
+        ;;
+    check-versions)
+        check_versions
         ;;
     all)
         trivy_fs
