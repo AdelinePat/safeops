@@ -1,10 +1,7 @@
 """Image checks, no HTTP needed: IC-01 to IC-04 (findings #18, #19, #26, #33).
 
 They inspect the image given by APP_IMAGE (default vampi:ci) with the docker CLI.
-Standard library only, so nothing has to be installed to run them:
-
-    docker build -t vampi:ci .
-    python3 -m unittest discover -s tests/image -v
+Standard library only. How to run them: tests/README.md.
 """
 import json
 import os

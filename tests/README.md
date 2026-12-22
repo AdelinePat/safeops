@@ -73,17 +73,16 @@ A new kind of unwanted file must be added by hand to the `UNWANTED` list of `tes
 
 ### Run locally
 
-The tests use the Python standard library only (`unittest`): Docker and Python 3.9 or later are enough.
+Needs Docker only: Python runs in the container. From the project root:
 
 ```bash
 docker build -t vampi:ci .
-python3 -m unittest discover -s tests/image -v
+docker run --rm \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "$PWD/tests/image:/tests:ro" \
+  docker:28-cli sh -c "apk add -q --no-cache python3 && python3 -m unittest discover -s /tests -v"
 ```
 
-To check another image, set `APP_IMAGE`:
-
-```bash
-APP_IMAGE=my-image:tag python3 -m unittest discover -s tests/image -v
-```
+To check another image, add `-e APP_IMAGE=my-image:tag` after `docker run --rm`.
 
 A missing image is an error, not a skip: a green run always means the image was checked.
