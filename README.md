@@ -1,7 +1,8 @@
 # SAFE OPS: VAmPI takeover
 
-[![SAST & SCA](https://github.com/me/safeops/actions/workflows/_ci-scan-static.yml/badge.svg?event=push)](https://github.com/me/safeops/actions/workflows/_ci-scan-static.yml)
-[![SLSA](https://github.com/AdelinePat/safeops/actions/workflows/_cd-sbom.yml_/badge.svg?event=push)](https://github.com/me/safeops/actions/workflows/_ci-sbom.yml)
+[![SAST & SCA](https://github.com/AdelinePat/safeops/actions/workflows/_ci-scan-static.yml/badge.svg?event=push)](https://github.com/AdelinePat/safeops/actions/workflows/_ci-scan-static.yml)
+
+[![SLSA](https://github.com/AdelinePat/safeops/actions/workflows/_cd-sbom.yml_/badge.svg?event=push)](https://github.com/AdelinePat/safeops/actions/workflows/_ci-sbom.yml)
 
 Student DevSecOps project. We take [VAmPI](https://github.com/erev0s/VAmPI), a deliberately vulnerable REST API (OWASP API Top 10), at commit `f16052d`, then **fix its vulnerabilities and build the CI/CD pipeline that keeps it secure**.
 
