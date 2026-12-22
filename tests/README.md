@@ -1,69 +1,29 @@
 # Tests
 
-Regression tests for the security fixes listed in [SECURITY_AUDIT.md](../docs/security/SECURITY_AUDIT.md). Two suites, both run by the [CI](../docs/security/PIPELINE.md#ci):
+Regression tests for the fixes described in [SECURITY_AUDIT.md](../docs/security/SECURITY_AUDIT.md): they check the application's own rules, such as who owns what, which the scanners cannot know. What a test checks, and the number of its finding in the audit, are in the comment above it.
+
+Two suites, both run by the [CI](../docs/security/PIPELINE.md#ci):
 
 | Suite                                   | Folder              | Checks                                         | CI job        |
 | --------------------------------------- | ------------------- | ---------------------------------------------- | ------------- |
 | [Integration tests](#integration-tests) | `tests/integration` | The API's behavior, over HTTP (IT-01 to IT-17) | `integration` |
 | [Image tests](#image-tests)             | `tests/image`       | The built Docker image (IC-01 to IC-04)        | `image-tests` |
 
-## Why tests, on top of the scanners
-
-Each kind of check only sees a part of the application:
-
-| Kind of problem                                                              | Seen by                         |
-| ---------------------------------------------------------------------------- | ------------------------------- |
-| Missing or leaky response headers, CORS, error and debug leaks               | ZAP, integration tests          |
-| Injection on the parameters described in the spec (SQL, XSS, command, path)  | ZAP, integration tests (SQL)    |
-| Broken authorization, mass assignment (needs two users and who owns what)    | integration tests               |
-| Token lifetime and validation, rate limiting, ReDoS timing                   | integration tests               |
-| Password storage and comparison, dangerous code patterns                     | Semgrep, code review            |
-| Known CVEs, secrets, misconfigurations                                       | Trivy, Gitleaks, Hadolint       |
-| What the built image contains and runs as                                    | image tests                     |
-| Load and denial of service                                                   | nothing: needs a load tool (k6, hey) outside the CI |
-
-Findings that no test covers:
-
-| Finding                                                              | Checked by           |
-| -------------------------------------------------------------------- | -------------------- |
-| #2 debug mode, #23 action pinning, #24 bare `except`                 | Semgrep              |
-| #10, #14 password storage and comparison                             | Semgrep, code review |
-| #20 vulnerable dependencies                                          | Trivy                |
-| #21 Compose networks, #25 base image pinning, #28 storage design     | Code review          |
-
 ## Integration tests
 
-Black-box tests: they talk to a running `vampi-secure` container over HTTP and never import the application code. Each test carries its ID in its name (`test_it06_...`) and the finding in its comment.
+Black-box tests: they talk to a running `vampi-secure` container over HTTP and never import the application code.
 
-| ID    | Checks                                                                                                     | Finding     | File               |
-| ----- | ---------------------------------------------------------------------------------------------------------- | ----------- | ------------------ |
-| IT-01 | Protected routes answer 401 without a token, with an invalid, a foreign-key or an unsigned (`alg: none`) token | #22, #4, #1 | `test_auth.py`     |
-| IT-02 | Registering with `admin: true` does not create an admin user                                               | #7          | `test_users.py`    |
-| IT-03 | Login gives the same error for an unknown user and a wrong password                                        | #11         | `test_auth.py`     |
-| IT-04 | Password change is refused without the correct old password                                                | #15         | `test_users.py`    |
-| IT-05 | User A cannot change user B's password or email                                                            | #4, #41     | `test_users.py`    |
-| IT-06 | User A cannot read the secret of a book owned by user B                                                    | #8          | `test_books.py`    |
-| IT-07 | A SQL injection payload in the login or the URL returns no token, no data and no 500                       | #3          | `test_users.py`    |
-| IT-08 | `/users/v1/_debug` never contains `password` fields                                                        | #9          | `test_users.py`    |
-| IT-09 | `/ui/` and the spec answer 404 in production                                                               | #27         | `test_exposure.py` |
-| IT-10 | A username with quotes returns valid JSON                                                                  | #16         | `test_users.py`    |
-| IT-11 | `/users/v1/_debug` requires authentication                                                                 | #5          | `test_exposure.py` |
-| IT-12 | `/createdb` answers 404 in production, like an unknown route                                               | #6          | `test_exposure.py` |
-| IT-13 | Rate limit: failed logins in a row get a 429 by the 6th attempt (runs apart, see below)                     | #13         | `test_exposure.py` |
-| IT-14 | Responses carry `X-Content-Type-Options: nosniff`, also on 401 and 404                                     | #34         | `test_exposure.py` |
-| IT-15 | Responses carry `Cross-Origin-Resource-Policy` and no `Server` header                                      | #35, #36    | `test_exposure.py` |
-| IT-16 | A crafted email on `update_email` answers within a time limit (ReDoS)                                      | #12         | `test_users.py`    |
-| IT-17 | An expired token is refused (forged with the run's `SECRET_KEY`)                                           | #29         | `test_auth.py`     |
-
-Tests without an ID check the other fixes: password policy (#43), error format and no echo of submitted values (#40), per-user book titles (#38), URL parameter limits (#42), deleted accounts (#31, #37).
-
-| Other file             | Purpose                                                                  |
-| ---------------------- | ------------------------------------------------------------------------ |
-| `Dockerfile`           | Builds the Python test runner image.                                     |
-| `requirements-dev.txt` | Python dependencies of the tests, pinned.                                |
-| `pytest.ini`           | Pytest configuration and markers (`ratelimit`).                          |
-| `conftest.py`          | Fixtures: HTTP API client, user factory, admin token and secret key.     |
-| `helpers.py`           | HTTP client and shared response-format assertions.                       |
+| File                   | Content                                                                             |
+| ---------------------- | ----------------------------------------------------------------------------------- |
+| `test_auth.py`         | Login, missing, forged and expired tokens                                           |
+| `test_users.py`        | Accounts, password policy, admin routes, SQL injection, ReDoS                       |
+| `test_books.py`        | Book ownership, titles, input limits                                                |
+| `test_exposure.py`     | Hidden routes, error format, security headers, rate limit                           |
+| `conftest.py`          | Fixtures: HTTP API client, user factory, admin token and secret key                 |
+| `helpers.py`           | HTTP client and shared response-format assertions                                   |
+| `pytest.ini`           | Pytest configuration and markers (`ratelimit`)                                      |
+| `requirements-dev.txt` | Python dependencies of the tests, pinned                                            |
+| `Dockerfile`           | Builds the Python test runner image                                                 |
 
 ### Run locally
 
@@ -85,7 +45,7 @@ Compose starts `vampi-secure` if it is not running. The test container reaches i
 
 ### Rate-limit test (IT-13)
 
-IT-13 runs apart, with the limiter on, against a fresh container: the limiter keeps its counters in memory, so recreating the container resets them. In CI it is the second step of the `integration` job.
+IT-13 runs apart, with the limiter on, against a fresh container: the limiter keeps its counters in memory, so recreating the container resets them.
 
 ```bash
 RATE_LIMIT_ENABLED=true docker compose up -d --force-recreate --wait vampi-secure
@@ -97,24 +57,17 @@ RATE_LIMIT_ENABLED=false docker compose up -d --force-recreate --wait vampi-secu
 
 ### Expected failures
 
-`pytest.ini` sets `xfail_strict = true`. A test for a finding that is still open is marked `xfail`; the day the finding is fixed, the test passes, the run fails, and the mark must be removed (the test and its assertions stay). No test is marked `xfail` today: every finding with a test is fixed.
+`pytest.ini` sets `xfail_strict = true`. A test for a finding that is still open is marked `xfail`; the day the finding is fixed, the test passes, the run fails, and the mark must be removed (the test and its assertions stay).
 
 ### Not covered
 
-These tests only see the API from outside. They do not inspect the image, the container user or the image contents (the runner has no access to Docker): that is the job of the [image tests](#image-tests).
-
-IT-18, "a token stops working after logout", is not written: the API has no logout, and #17 (no token revocation) is an accepted risk.
+- The image itself: see the [image tests](#image-tests).
+- Logout and token revocation, an [accepted risk](../docs/security/SECURITY_AUDIT.md#accepted-risks).
+- Load and denial of service: they need a load tool (k6, hey), outside the CI.
 
 ## Image tests
 
-Checks on the built image itself, with the docker CLI and no HTTP. Trivy and Hadolint read the `Dockerfile`; these tests check the result: what the image really contains and runs as.
-
-| ID    | Check                                                                                                | Finding |
-| ----- | ---------------------------------------------------------------------------------------------------- | ------- |
-| IC-01 | The container runs as UID 10001, not root                                                            | #18     |
-| IC-02 | No `.git`, `.env`, `.github`, tests, docs, `zap`, database file or scan report in `/vampi`           | #19     |
-| IC-03 | The image defines a `HEALTHCHECK`                                                                    | #33     |
-| IC-04 | pip is not in the image                                                                              | #26     |
+Checks on the built image itself, with the docker CLI and no HTTP: the user it runs as, the files it contains, its health check, and the absence of pip.
 
 A new kind of unwanted file must be added by hand to the `UNWANTED` list of `tests/image/test_image.py`.
 

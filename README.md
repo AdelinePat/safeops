@@ -161,5 +161,5 @@ Each piece of information lives in one file; the others link to it.
 | [PIPELINE.md](docs/security/PIPELINE.md)             | CI/CD jobs, triggers, required checks, design decisions        |
 | [SCANS.md](docs/security/SCANS.md)                   | Running the scans locally                                      |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md)              | Components and data flow                                       |
-| [tests/README.md](tests/README.md)                   | Integration and image tests, and the findings they lock        |
+| [tests/README.md](tests/README.md)                   | What the tests cover, and how to run them                      |
 | [CONTRIBUTING.md](CONTRIBUTING.md)                   | Branches, commits, reviews, hooks setup, protection of `main`  |
