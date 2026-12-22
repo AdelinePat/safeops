@@ -1,4 +1,4 @@
-name: Mirror personal repository to school repository
+name: Mirror personal to school repository
 
 on:
     push:
