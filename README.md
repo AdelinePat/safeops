@@ -1,15 +1,15 @@
 # SAFE OPS: VAmPI takeover
 
-[![SAST & CA](https://github.com/AdelinePat/safeops/actions/workflows/_ci-scan-static.yml/badge.svg?event=push)](https://github.com/AdelinePat/safeops/actions/workflows/_ci-scan-static.yml) [![SBOM](https://github.com/AdelinePat/safeops/actions/workflows/_cd-sbom.yml/badge.svg?event=push)](https://github.com/AdelinePat/safeops/actions/workflows/_cd-sbom.yml) [![Mirror Personal > School](https://github.com/AdelinePat/safeops/actions/workflows/mirror.yml/badge.svg?event=push)](https://github.com/AdelinePat/safeops/actions/workflows/mirror.yml)
+[![CI/CD](https://github.com/AdelinePat/safeops/actions/workflows/sec_cd.yml/badge.svg?branch=main)](https://github.com/AdelinePat/safeops/actions/workflows/sec_cd.yml) [![Mirror to school](https://github.com/AdelinePat/safeops/actions/workflows/mirror.yml/badge.svg?branch=main)](https://github.com/AdelinePat/safeops/actions/workflows/mirror.yml)
 
+Student DevSecOps project. We take over [VAmPI](https://github.com/erev0s/VAmPI), a REST API that is vulnerable on purpose (OWASP API Top 10), **fix its vulnerabilities, and build the CI/CD pipeline that keeps it secure**.
 
-Student DevSecOps project. We take [VAmPI](https://github.com/erev0s/VAmPI), a deliberately vulnerable REST API (OWASP API Top 10), at commit `f16052d`, then **fix its vulnerabilities and build the CI/CD pipeline that keeps it secure**.
-
-VAmPI is not our application: credit for the original goes to its authors. The upstream `vulnerable=1|0` switch was removed here, the application only runs the hardened code paths.
-
-> **Status:** vulnerabilities fixed (see [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md)), CI in place, CD not implemented yet.
->
-> **Repositories:** this GitHub repository is the source of truth. The school repository is a mirror with CI deliberately disabled, see [PIPELINE.md](docs/security/PIPELINE.md#d4-opt-in-switch-nothing-runs-on-the-school-mirror).
+| | |
+| --- | --- |
+| **Starting point** | VAmPI at commit `f16052d`. VAmPI is not our work: credit goes to its authors. |
+| **What we changed** | The vulnerabilities are fixed, and the upstream `vulnerable=1\|0` switch is gone: only the hardened code runs. |
+| **What we added** | Security scans, tests, and an automated build, signature and publication of the image. |
+| **Repositories** | This one is the source of truth. The school repository is a [mirror where nothing runs](docs/security/PIPELINE.md#source-repository-and-school-mirror). |
 
 ## 1. What the application does
 
@@ -22,27 +22,28 @@ A user registers, logs in to receive a JWT, then posts books (title + private se
 | API contract | OpenAPI 3 (`openapi_specs/openapi3.yml`), Swagger UI in development only |
 | Data         | Flask-SQLAlchemy, SQLite file                                            |
 | Auth         | JWT (PyJWT)                                                              |
-| Packaging    | Dockerfile + Docker Compose (production and development services)        |
+| Packaging    | Docker image on GHCR, Docker Compose for local use                       |
 
-Exact versions: `requirements.txt` and `Dockerfile`. Internals: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Exact versions: `requirements.txt` and `Dockerfile`. Internals: [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## 2. Endpoints
 
-| Action | Path                            | Details                                              | Access        |
-| ------ | ------------------------------- | ---------------------------------------------------- | ------------- |
-| GET    | `/`                             | VAmPI home                                           | Public        |
-| GET    | `/me`                           | Logged-in user                                       | Token         |
-| GET    | `/users/v1`                     | All users, basic information                         | Admin         |
-| GET    | `/users/v1/_debug`              | Username, email and admin flag of all users          | Admin         |
-| POST   | `/users/v1/register`            | Register a user                                      | Public        |
-| POST   | `/users/v1/login`               | Log in, returns a JWT                                | Public        |
-| GET    | `/users/v1/{username}`          | Your own user (any user for admins, 404 otherwise)   | Token / Admin |
-| DELETE | `/users/v1/{username}`          | Delete a user                                        | Admin         |
-| PUT    | `/users/v1/{username}/email`    | Update your own email (404 for any other account)    | Token         |
-| PUT    | `/users/v1/{username}/password` | Update your own password (404 for any other account) | Token         |
-| GET    | `/books/v1`                     | Your books (all books for admins)                    | Token         |
-| POST   | `/books/v1`                     | Add a book                                           | Token         |
-| GET    | `/books/v1/{book}`              | One of your books, with its secret                   | Token         |
+| Action | Path                            | Details                                              | Access           |
+| ------ | ------------------------------- | ---------------------------------------------------- | ---------------- |
+| GET    | `/`                             | VAmPI home                                           | Public           |
+| GET    | `/createdb`                     | Reset the database (404 in production)               | Development only |
+| GET    | `/me`                           | Logged-in user                                       | Token            |
+| GET    | `/users/v1`                     | All users, basic information                         | Admin            |
+| GET    | `/users/v1/_debug`              | Username, email and admin flag of all users          | Admin            |
+| POST   | `/users/v1/register`            | Register a user                                      | Public           |
+| POST   | `/users/v1/login`               | Log in, returns a JWT                                | Public           |
+| GET    | `/users/v1/{username}`          | Your own user (any user for admins, 404 otherwise)   | Token / Admin    |
+| DELETE | `/users/v1/{username}`          | Delete a user                                        | Admin            |
+| PUT    | `/users/v1/{username}/email`    | Update your own email (404 for any other account)    | Token            |
+| PUT    | `/users/v1/{username}/password` | Update your own password (404 for any other account) | Token            |
+| GET    | `/books/v1`                     | Your books (all books for admins)                    | Token            |
+| POST   | `/books/v1`                     | Add a book                                           | Token            |
+| GET    | `/books/v1/{book}`              | One of your books, with its secret                   | Token            |
 
 - **Token:** valid JWT in `Authorization: Bearer <token>`. Missing, invalid or expired: 401. Non-admin on an admin route: 403.
 - **Errors:** always `{"status": "fail", "message": "..."}`. Validation errors name the field, never echo the value.
@@ -77,7 +78,7 @@ Compose refuses to start without `SECRET_KEY` and `ADMIN_PASSWORD`, and the app 
 | -------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `SECRET_KEY`         | none (required) | Signs the JWTs. At least 32 characters.                                                                                          |
 | `ADMIN_USERNAME`     | `admin`         | Admin account created at startup if missing.                                                                                     |
-| `ADMIN_PASSWORD`     | none (required) | Its password, at least 12 characters. Changing it later does not update an existing account.                                     |
+| `ADMIN_PASSWORD`     | none (required) | Its password, at least 12 characters.                                                                                            |
 | `DEMO_PASSWORD`      | empty           | Development only: password of demo accounts `name1` and `name2`. Empty means no demo accounts; otherwise at least 12 characters. |
 | `ENVIRONMENT`        | `production`    | `development` (set by Compose for `vampi-dev`) enables `/createdb`, demo accounts and Swagger UI. Anything else is production.   |
 | `SERVER_IP`          | `0.0.0.0`       | In the image: listen address. In `.env`: host address Compose publishes ports on (`127.0.0.1` by default).                       |
@@ -86,13 +87,31 @@ Compose refuses to start without `SECRET_KEY` and `ADMIN_PASSWORD`, and the app 
 
 ### 3.2 Run
 
-| Mode        | Command                                     | URL                   | Notes                                                                     |
-| ----------- | ------------------------------------------- | --------------------- | ------------------------------------------------------------------------- |
-| Production  | `docker compose up -d --build vampi-secure` | http://127.0.0.1:5001 | Swagger UI hidden, non-root user, tokens valid 60 s                       |
-| Development | `docker compose up -d --build vampi-dev`    | http://127.0.0.1:5003 | Source mounted with auto-reload, tokens valid 300 s, Swagger UI on `/ui/` |
-| Both        | `docker compose up -d --build`              |                       |                                                                           |
+| Mode            | Command                                     | URL                   | Notes                                               |
+| --------------- | ------------------------------------------- | --------------------- | --------------------------------------------------- |
+| Production      | `docker compose up -d --build vampi-secure` | http://127.0.0.1:5001 | Non-root user, Swagger UI hidden                    |
+| Development     | `docker compose up -d --build vampi-dev`    | http://127.0.0.1:5003 | Source mounted with auto-reload, Swagger UI on `/ui/` |
+| Published image | see below                                   | http://127.0.0.1:5001 | Nothing to build, data lost when it stops           |
 
-Stop with `docker compose down` (add `-v` to delete the database volumes).
+Always name the service: a bare `docker compose up` also starts the test runner.
+
+To stop, in both modes:
+
+```bash
+docker compose --profile test down       # keeps the databases
+docker compose --profile test down -v    # also deletes the volumes, so the databases
+```
+
+Without `--profile test`, Compose ignores `vampi-dev` and leaves it running.
+
+To run the image published by the CD (built for `linux/amd64`):
+
+```bash
+docker run --rm --platform linux/amd64 --env-file .env -e SERVER_IP=0.0.0.0 \
+     -p 127.0.0.1:5001:5000 ghcr.io/adelinepat/safeops:latest
+```
+
+You can first [check that it really comes from this repository](docs/security/VERIFY_IMAGE.md).
 
 ### 3.3 First steps
 
@@ -110,45 +129,40 @@ Send the returned `auth_token` as `Authorization: Bearer <token>`.
 | -------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Creation       | At every start, missing tables and the accounts from `.env` are created. Existing data and accounts are never touched.  |
 | Storage        | SQLite in the `sqlite-db-prod` / `sqlite-db-dev` volumes. Excluded from Git and from the image.                         |
-| Reset          | Development: `curl http://127.0.0.1:5003/createdb`. Production (404 there): `docker compose down -v`, then start again. |
+| Reset          | Development: `curl http://127.0.0.1:5003/createdb`. Production: [stop and delete the volumes](#32-run), then start again. |
 | Admin password | Changing `ADMIN_PASSWORD` does not update an existing admin: use `PUT /users/v1/admin/password`, or reset the database. |
-| Schema changes | The app never alters existing tables: recreate the volumes with `docker compose down -v`.                               |
+| Schema changes | The app never alters existing tables: reset the database.                                                               |
 
 ### 3.5 Tests
 
-```bash
-docker compose up --build tests                       # integration (set RATE_LIMIT_ENABLED=false in .env first)
-docker build -t vampi:ci . && python3 -m unittest discover -s tests/image -v   # image
-```
-
-Details, and the rate-limit test that runs apart: [tests/README.md](tests/README.md).
+Integration and image tests, and how to run them: [tests/README.md](tests/README.md).
 
 ## 4. Security
 
-Pre-commit hooks, CI scans, tests and the threshold strategy: [SECURITY.md](SECURITY.md). Findings, fixes and accepted risks: [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md).
+- Every mechanism, and what blocks: [SECURITY.md](SECURITY.md).
+- Every vulnerability found, and how it was fixed: [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md).
 
 ## 5. Automation
 
 ```mermaid
 flowchart LR
-    pr["Pull request / push to main"] --> static["Static scans<br/>secrets, SAST, SCA, Dockerfile"]
-    pr --> build["Build image once"]
-    build --> checks["Image scan, image tests,<br/>integration tests, DAST"]
-    static --> reports["Reports + metrics<br/>(run summary, artifacts, Security tab)"]
-    checks --> reports
+    pr["Pull request"] --> ci["CI<br/>build once, scan, test"]
+    ci --> review["Review"] --> main["Merge to main"]
+    main --> ci2["Same CI"] --> cd["CD<br/>publish, sign, verify"] --> ghcr["Image on GHCR<br/>latest"]
 ```
 
-Coarse view only. Jobs, triggers, decisions and required checks: [PIPELINE.md](docs/security/PIPELINE.md). CD (publish, SBOM, signature, provenance) is not implemented yet.
+Jobs, triggers and design decisions: [PIPELINE.md](docs/security/PIPELINE.md).
 
 ## 6. Documentation map
 
-| File                                                 | Content                                                 |
-| ---------------------------------------------------- | ------------------------------------------------------- |
-| [README.md](README.md)                               | What the project is, how to run it                      |
-| [SECURITY.md](SECURITY.md)                           | Security mechanisms, threshold strategy                 |
-| [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md) | Findings, remediations, accepted risks, false positives |
-| [PIPELINE.md](docs/security/PIPELINE.md)             | CI jobs, triggers, reports, design decisions            |
-| [SCANS.md](docs/security/SCANS.md)                   | Running the scans locally                               |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md)              | Components and data flow                                |
-| [tests/README.md](tests/README.md)                   | Integration and image tests                             |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                   | Workflow, hooks setup, branch protection                |
+| File                                                 | Content                                                        |
+| ---------------------------------------------------- | -------------------------------------------------------------- |
+| [README.md](README.md)                               | What the project is, routes, configuration, how to run it      |
+| [SECURITY.md](SECURITY.md)                           | Security mechanisms, what blocks and why                       |
+| [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md) | Findings, fixes, accepted risks, false positives               |
+| [PIPELINE.md](docs/security/PIPELINE.md)             | CI/CD files, jobs, triggers, required checks, decisions        |
+| [SCANS.md](docs/security/SCANS.md)                   | Running the scans locally, steps of the ZAP scan               |
+| [VERIFY_IMAGE.md](docs/security/VERIFY_IMAGE.md)     | Checking the signature and origin of the published image       |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md)              | Components and data flow                                       |
+| [tests/README.md](tests/README.md)                   | What the tests cover, and how to run them                      |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                   | Branches, commits, reviews, hooks setup, protection of `main`  |

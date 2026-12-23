@@ -1,6 +1,6 @@
 # Contributing
 
-Nobody pushes directly to `main`. Every change goes through a dedicated branch and a Pull Request reviewed by another team member. Everything (commits, PRs, docs) is written in English.
+We follow GitHub flow: `main` is the only long-lived branch, with no `develop` or release branch. What GitHub enforces on it: [Protection of main](#6-protection-of-main). Everything (commits, PRs, docs) is written in English.
 
 ## 1. Workflow
 
@@ -14,9 +14,9 @@ git push -u origin <prefix>/<short-description>
 
 1. On GitHub, open a Pull Request from `<prefix>/<short-description>` to `main`.
 2. Fill in the PR template.
-3. Another team member reviews and approves it. All checks must be green.
-4. The **author** merges, using a regular merge commit (no squash, no rebase).
-5. The remote branch is deleted on GitHub. Clean up locally, then start the next change from a fresh branch:
+3. Wait for the review and for all checks to be green.
+4. The **author** merges.
+5. GitHub deletes the remote branch. Clean up locally, then start the next change from a fresh branch:
 
 ```bash
 git checkout main && git pull
@@ -68,124 +68,56 @@ Merge commits keep the default GitHub title (`Merge pull request #N from ...`). 
 
 ## 4. Pull Requests
 
-The PR description is pre-filled by `.github/pull_request_template.md`. It has three sections:
+The PR description is pre-filled by [the template](.github/pull_request_template.md). Fill in every section and tick the checklist before asking for a review.
 
-- **What and why**: what changes and the reason.
-- **How to test**: commands and the expected result.
-- **Security impact**: new exposure, fixed vulnerability, new scan, or "none".
+| Section         | Write                                                        |
+| --------------- | ------------------------------------------------------------ |
+| What and why    | What changes, and the reason                                 |
+| How to test     | Commands and the expected result                             |
+| Security impact | New exposure, fixed vulnerability, new scan, or "none"       |
 
-Review rules:
+The reviewer checks that:
 
-- At least one approval from someone other than the author.
-- A PR with an empty or deleted template is not approved.
-- Reviewers check that the change does what it says, adds no secret or new vulnerability, and that `README.md` and `SECURITY.md` stay up to date.
-- Comments are resolved before merge.
-
-Checklist before asking for a review:
-
-- [ ] pre-commit hooks pass
-- [ ] docs updated if behaviour changed
-- [ ] new Trivy report added if the change affects security findings
-- [ ] no secrets in the diff
+- the template is filled in, with a way to test the change;
+- the change does what it says, and adds no secret or new vulnerability;
+- the documentation is up to date. Each piece of information lives in one file, the others link to it: see the [documentation map](README.md#6-documentation-map).
 
 ## 5. Security rules
 
-- Never commit secrets (tokens, passwords, keys, `.env` files). Use environment variables.
-  If a secret is committed, revoke it first, then clean it from history.
-- Install the pre-commit hooks once after cloning and never bypass them
-  (`--no-verify` is forbidden):
+- Never commit secrets (tokens, passwords, keys, `.env` files). Use environment variables. If a secret is committed, revoke it first, then clean it from history.
+- Install the pre-commit hooks once after cloning. Never bypass them with `--no-verify` or `SKIP=...`.
+- Run the scan that found a vulnerability before and after the fix, so that the PR can show the effect: [SCANS.md](docs/security/SCANS.md).
 
-    ```bash
-    brew install pre-commit        # macOS
-    sudo apt install pre-commit    # Debian/Ubuntu
-    pre-commit install
-    ```
+Install pre-commit:
 
-- Scan reports go in `reports/` and are named `trivy-YYYY-MM-DD_HH-MM.txt`.
-- The security mechanisms are documented in [SECURITY.md](SECURITY.md).
+| System                     | Command                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| macOS                      | `brew install pre-commit`                                                                                     |
+| Debian, Ubuntu             | `sudo apt install pre-commit`                                                                                 |
+| Fedora                     | `sudo dnf install pre-commit`                                                                                 |
+| Arch Linux                 | `sudo pacman -S pre-commit`                                                                                   |
+| Windows, any other system  | `uv tool install pre-commit`, with [uv](https://docs.astral.sh/uv/getting-started/installation/). It brings its own Python |
 
-Check that everything works:
-
-```bash
-pre-commit run --all-files
-```
-
-### Secret scanning with Gitleaks
-
-By default, secrets are detected by Gitleaks running in a Docker container
-(`gitleaks-docker` hook). Nothing to install except Docker:
-
-- Docker must be **running** when you commit (Docker Desktop on macOS/Windows,
-  the daemon on Linux). Otherwise the hook fails with
-  `Cannot connect to the Docker daemon`: start Docker and commit again.
-- The first run pulls the image, so it needs network access and is slower.
-
-### Switching to a local Gitleaks
-
-If you prefer not to use Docker, there are two options. Edit the `gitleaks`
-block in `.pre-commit-config.yaml`.
-
-**Option A: let pre-commit build it (no install needed).** Change one line:
-
-```yaml
-- repo: https://github.com/gitleaks/gitleaks
-  rev: v8.30.1
-  hooks:
-      - id: gitleaks # was: gitleaks-docker
-```
-
-The first run is slow (pre-commit downloads Go and builds Gitleaks), then it is cached.
-
-**Option B: use a Gitleaks binary installed on your machine.** Install it:
+Then, from the project root:
 
 ```bash
-# macOS
-brew install gitleaks
-
-# Arch Linux
-sudo pacman -S gitleaks
-
-# Debian/Ubuntu
-# (not in the default apt repos on most versions, use the binary install below)
-
-# Any Linux: download the binary from the releases page
-VERSION=8.30.1
-ARCH=x64                       # use arm64 on ARM machines (check with: uname -m)
-curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_${ARCH}.tar.gz" -o gitleaks.tar.gz
-tar -xzf gitleaks.tar.gz gitleaks
-sudo mv gitleaks /usr/local/bin/
-rm gitleaks.tar.gz
-
-# Check the install (all systems)
-gitleaks version
+pre-commit install             # once per clone
+pre-commit run --all-files     # check that everything works
 ```
 
-Then replace the whole gitleaks block with a local hook:
+The first run is slow: pre-commit downloads and builds the tools, then keeps them in its cache. Docker is not needed. What each hook checks: [SECURITY.md](SECURITY.md#11-local-pre-commit).
 
-```yaml
-- repo: local
-  hooks:
-      - id: gitleaks-local
-        name: Detect hardcoded secrets (local gitleaks)
-        entry: gitleaks git --pre-commit --redact --staged --verbose
-        language: system
-        pass_filenames: false
-```
+## 6. Protection of main
 
-With option B, the installed version is not pinned by the config, so
-make sure it is not older than the version used by the team (`v8.30.1`).
+Enforced by GitHub (`protect-main` and `no-force-push` rulesets):
 
-Rules for any change to this block:
-
-- It is a team-wide change: make it in a `chore/` branch and a reviewed PR,
-  never as a local edit committed by accident.
-- Do not disable the hook with `SKIP=...` or `--no-verify`.
-
-## 6. Branch Protection Rules
-
-The following branch protection rules must be enforced:
-
-- **Pull Requests are mandatory:** All changes must be submitted through a Pull Request (PR), with at least one approval required before merging.
-- **Force pushes are forbidden:** Force pushing is prohibited on all branches.
-- **Direct commits to main are forbidden:** All changes targeting main must go through an approved Pull Request.
-- **Branch deletion is forbidden:** The main branch must never be deleted.
+| Rule                   | Setting                                                            |
+| ---------------------- | ------------------------------------------------------------------ |
+| Direct push            | Forbidden, every change goes through a PR                          |
+| Approval               | 1, from someone other than the author                              |
+| Review comments        | All resolved before the merge                                      |
+| Merge method           | Merge commit only, no squash, no rebase                            |
+| Deletion               | Forbidden                                                          |
+| Force push             | Forbidden, on every branch of the repository                       |
+| Branch up to date      | Must contain the latest `main`                                     |
+| Required checks        | List in [PIPELINE.md](docs/security/PIPELINE.md#4-required-checks) |

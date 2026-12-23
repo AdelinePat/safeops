@@ -87,7 +87,7 @@ def test_no_version_leak_in_headers(api):
 
 
 # IT-13: many failed logins in a row end with a 429 in the app format (#13)
-# Needs the limiter on: run alone against a fresh container, see docs/tests/README.md.
+# Needs the limiter on: run alone against a fresh container, see tests/README.md.
 @pytest.mark.ratelimit
 def test_it13_login_is_rate_limited(api):
     payload = {"username": unique("brute"), "password": "wrong-password-123"}
