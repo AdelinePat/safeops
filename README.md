@@ -93,7 +93,16 @@ Compose refuses to start without `SECRET_KEY` and `ADMIN_PASSWORD`, and the app 
 | Development     | `docker compose up -d --build vampi-dev`    | http://127.0.0.1:5003 | Source mounted with auto-reload, Swagger UI on `/ui/` |
 | Published image | see below                                   | http://127.0.0.1:5001 | Nothing to build, data lost when it stops           |
 
-Always name the service: a bare `docker compose up` also starts the test runner. Stop with `docker compose down`.
+Always name the service: a bare `docker compose up` also starts the test runner.
+
+To stop, in both modes:
+
+```bash
+docker compose --profile test down       # keeps the databases
+docker compose --profile test down -v    # also deletes the volumes, so the databases
+```
+
+Without `--profile test`, Compose ignores `vampi-dev` and leaves it running.
 
 To run the image published by the CD (built for `linux/amd64`):
 
@@ -102,7 +111,7 @@ docker run --rm --platform linux/amd64 --env-file .env -e SERVER_IP=0.0.0.0 \
      -p 127.0.0.1:5001:5000 ghcr.io/adelinepat/safeops:latest
 ```
 
-You can first [check that it really comes from this repository](SECURITY.md#check-the-published-image-yourself).
+You can first [check that it really comes from this repository](docs/security/VERIFY_IMAGE.md).
 
 ### 3.3 First steps
 
@@ -120,7 +129,7 @@ Send the returned `auth_token` as `Authorization: Bearer <token>`.
 | -------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Creation       | At every start, missing tables and the accounts from `.env` are created. Existing data and accounts are never touched.  |
 | Storage        | SQLite in the `sqlite-db-prod` / `sqlite-db-dev` volumes. Excluded from Git and from the image.                         |
-| Reset          | Development: `curl http://127.0.0.1:5003/createdb`. Production: `docker compose down -v`, then start again.             |
+| Reset          | Development: `curl http://127.0.0.1:5003/createdb`. Production: [stop and delete the volumes](#32-run), then start again. |
 | Admin password | Changing `ADMIN_PASSWORD` does not update an existing admin: use `PUT /users/v1/admin/password`, or reset the database. |
 | Schema changes | The app never alters existing tables: reset the database.                                                               |
 
@@ -130,13 +139,8 @@ Integration and image tests, and how to run them: [tests/README.md](tests/README
 
 ## 4. Security
 
-| When             | What protects the project                                                            |
-| ---------------- | ------------------------------------------------------------------------------------ |
-| Before a commit  | Hooks: secrets, static analysis, commit format                                       |
-| On a PR          | Scans of the code, dependencies, Dockerfile and image, tests, attack of the live API |
-| At publication   | Image signed, with its list of components (SBOM) and proof of origin                 |
-
-Every mechanism and what blocks: [SECURITY.md](SECURITY.md). Every vulnerability found and how it was fixed: [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md).
+- Every mechanism, and what blocks: [SECURITY.md](SECURITY.md).
+- Every vulnerability found, and how it was fixed: [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md).
 
 ## 5. Automation
 
@@ -151,8 +155,6 @@ Jobs, triggers and design decisions: [PIPELINE.md](docs/security/PIPELINE.md).
 
 ## 6. Documentation map
 
-Each piece of information lives in one file; the others link to it.
-
 | File                                                 | Content                                                        |
 | ---------------------------------------------------- | -------------------------------------------------------------- |
 | [README.md](README.md)                               | What the project is, routes, configuration, how to run it      |
@@ -160,6 +162,7 @@ Each piece of information lives in one file; the others link to it.
 | [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md) | Findings, fixes, accepted risks, false positives               |
 | [PIPELINE.md](docs/security/PIPELINE.md)             | CI/CD files, jobs, triggers, required checks, decisions        |
 | [SCANS.md](docs/security/SCANS.md)                   | Running the scans locally, steps of the ZAP scan               |
+| [VERIFY_IMAGE.md](docs/security/VERIFY_IMAGE.md)     | Checking the signature and origin of the published image       |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md)              | Components and data flow                                       |
 | [tests/README.md](tests/README.md)                   | What the tests cover, and how to run them                      |
 | [CONTRIBUTING.md](CONTRIBUTING.md)                   | Branches, commits, reviews, hooks setup, protection of `main`  |
