@@ -1,13 +1,6 @@
 # CI/CD pipeline
 
-What the GitHub Actions pipeline runs, when, and why it is built this way.
-
-| Looking for                               | Go to                                                 |
-| ----------------------------------------- | ----------------------------------------------------- |
-| Which findings block, and why             | [SECURITY.md](../../SECURITY.md#2-threshold-strategy) |
-| Running the scans locally                 | [SCANS.md](SCANS.md)                                  |
-| Findings, accepted risks, false positives | [SECURITY_AUDIT.md](SECURITY_AUDIT.md)                |
-| Tool versions                             | `.github/versions.env`                                |
+What the GitHub Actions pipeline runs, when, and why it is built this way. What each scan detects and when it blocks is in [SECURITY.md](../../SECURITY.md#12-on-every-pull-request-and-merge-ci). Everything else: [documentation map](../../README.md#6-documentation-map).
 
 ## 1. Overview
 
@@ -19,7 +12,7 @@ The project therefore lives in **this repository, the source of truth**, which t
 
 ### The two pipelines
 
-**CI** (`sec_ci.yml`) builds the image once, then scans and tests it. **CD** (`sec_cd.yml`) runs that same CI on `main`, then publishes the tested image, signs it, verifies it, and only then moves `latest`.
+The **CI** checks a change. The **CD** runs that same CI on `main`, then publishes the image it tested.
 
 ```mermaid
 flowchart LR
@@ -56,35 +49,31 @@ The entry workflows only decide what runs and in which order. The work is done b
 | `.github/cached-image/action.yml`   | Composite action | Restores a tool image from the Actions cache, or pulls it once                           |
 | `.github/scan-report/action.yml`    | Composite action | Timestamps and uploads the reports of a scan                                             |
 | `.github/versions.env`              | Configuration    | Tool versions, single source                                                             |
-| `.github/dependabot.yml`            | Configuration    | One grouped PR a month to update the actions, never to a release younger than 14 days    |
+| `.github/dependabot.yml`            | Configuration    | Update PRs for the actions ([D11](#d11-dependabot-on-the-actions-only))                  |
 
 #### CI
 
-| File (`.github/workflows/`) | Job             | Tool                                  | What it does                                                                          |
-| --------------------------- | --------------- | ------------------------------------- | ------------------------------------------------------------------------------------- |
-| `_ci-scan-static.yml`       | `version-check` | `.security/scripts/check-versions.sh` | Looks for tool versions repeated outside `versions.env`                               |
-| `_ci-scan-static.yml`       | `semgrep`       | Semgrep + `.security/.semgrep/` rules | Scans the source code, the Dockerfile and the workflows                               |
-| `_ci-scan-static.yml`       | `trivy-fs`      | Trivy (vuln, misconfig, secret)       | Scans the files of the repository                                                     |
-| `_ci-scan-static.yml`       | `gitleaks`      | Gitleaks                              | Scans the full Git history                                                            |
-| `_ci-scan-static.yml`       | `hadolint`      | Hadolint                              | Checks the Dockerfile                                                                 |
-| `_ci-build-image.yml`       | `build`         | Docker                                | Builds `vampi:ci` and shares it with the next jobs as an artifact                     |
-| `_ci-integration-tests.yml` | `integration`   | Docker Compose + pytest               | Tests the running app from the outside, then the rate limit apart, on a fresh container |
-| `_ci-scan-image.yml`        | `image-scan`    | Trivy (vuln, secret)                  | Scans the built image                                                                 |
-| `_ci-image-tests.yml`       | `image-tests`   | Python `unittest`                     | Tests the built image itself                                                          |
-| `_ci-dast.yml`              | `dast`          | OWASP ZAP                             | Attacks the running app, from the OpenAPI spec ([steps](SCANS.md#zap))                |
+| File (`.github/workflows/`) | Jobs                                                           | Role in the pipeline                                                                     |
+| --------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `_ci-scan-static.yml`       | `version-check`, `semgrep`, `trivy-fs`, `gitleaks`, `hadolint` | The checks that only need the repository, in parallel with the build                     |
+| `_ci-build-image.yml`       | `build`                                                        | Builds `vampi:ci` and shares it with the next jobs as an artifact                        |
+| `_ci-integration-tests.yml` | `integration`                                                  | Starts the app with Compose and tests it, then tests the rate limit on a fresh container |
+| `_ci-scan-image.yml`        | `image-scan`                                                   | Scans the image, without starting the app                                                |
+| `_ci-image-tests.yml`       | `image-tests`                                                  | Runs the image tests                                                                     |
+| `_ci-dast.yml`              | `dast`                                                         | Starts the app with Compose and attacks it ([steps](SCANS.md#zap))                       |
 
 #### CD
 
-| File (`.github/workflows/`) | Job          | Tool                          | What it does                                                                                            |
-| --------------------------- | ------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `_cd-publish.yml`           | `publish`    | Docker                        | Pushes the CI image to `ghcr.io/adelinepat/safeops:<commit SHA>` and passes its digest to the next jobs |
-| `_cd-sign.yml`              | `sign`       | Cosign                        | Signs the digest, keyless                                                                               |
-| `_cd-sbom.yml`              | `sbom`       | Trivy + Cosign                | Lists the components (CycloneDX), attaches the signed list to the image                                 |
-| `_cd-provenance.yml`        | `provenance` | `attest-build-provenance`     | Attests which commit and workflow built the image                                                       |
-| `_cd-verify.yml`            | `verify`     | Cosign + `gh attestation`     | Checks the signature, the SBOM attestation and the provenance                                           |
-| `_cd-tag.yml`               | `tag`        | Docker Buildx                 | Adds `latest`, plus the version when the run was started on a Git tag                                   |
+| File (`.github/workflows/`) | Jobs         | Role in the pipeline                                                                                    |
+| --------------------------- | ------------ | ------------------------------------------------------------------------------------------------------- |
+| `_cd-publish.yml`           | `publish`    | Pushes the CI image to `ghcr.io/adelinepat/safeops:<commit SHA>` and passes its digest to the next jobs |
+| `_cd-sign.yml`              | `sign`       | Signs the digest                                                                                        |
+| `_cd-sbom.yml`              | `sbom`       | Lists the components of the image, then attaches the signed list to it                                  |
+| `_cd-provenance.yml`        | `provenance` | Attests how the image was built                                                                         |
+| `_cd-verify.yml`            | `verify`     | Checks the results of the three jobs above                                                              |
+| `_cd-tag.yml`               | `tag`        | Adds `latest`, plus the version when the run was started on a Git tag                                   |
 
-What each proof guarantees, and how to check them yourself: [SECURITY.md](../../SECURITY.md#13-on-the-published-image-cd).
+What each proof guarantees: [SECURITY.md](../../SECURITY.md#13-on-the-published-image-cd).
 
 ## 2. What runs when
 
@@ -97,7 +86,7 @@ What each proof guarantees, and how to check them yourself: [SECURITY.md](../../
 | Manual run (`workflow_dispatch`)                             | `ci`, `cd` or the mirror, on the chosen branch or tag               |
 | School mirror and forks (`SAFEOPS_CI_ENABLED` is not `true`) | nothing ([D4](#d4-opt-in-switch-nothing-runs-on-the-school-mirror)) |
 
-The CI runs again on `main` for two reasons: the CD publishes the image built in that run, and GitHub Code Scanning compares the alerts of a PR to those of `main`.
+The CI runs again on `main` to give the CD its image ([D2](#d2-one-build-one-image)), and because GitHub Code Scanning compares the alerts of a PR to those of `main`.
 
 ### Publish a version
 
@@ -163,13 +152,13 @@ Set them in Settings → Secrets and variables → Actions → Variables. A fork
 - **Context:** the actions and the scanners are third-party code that runs inside our pipeline.
 - **Decision:** actions are pinned to a commit SHA, scanners to a version, ZAP and the Python base image to a digest. Scanners run with `docker run`, not with marketplace actions. The token is read-only by default, each job asks for what it needs, and no checkout leaves it on disk (`persist-credentials: false`).
 - **Why:** a tag can be moved to malicious code, a SHA or a digest cannot. Without marketplace actions, there is one less third party to trust. Results are the same today and tomorrow, locally and in CI. A compromised job can do little: only the CD can write packages.
-- **Risk:** pins get old. Dependabot updates the actions, but `versions.env` is bumped by hand, in one `chore/` PR, together with its copies: `.pre-commit-config.yaml`, and both Dockerfiles for the Python image. `version-check` fails if one was forgotten.
+- **Risk:** pins get old. Dependabot updates the actions ([D11](#d11-dependabot-on-the-actions-only)), but `versions.env` is bumped by hand, in one `chore/` PR, together with its copies: `.pre-commit-config.yaml`, and both Dockerfiles for the Python image. `version-check` fails if one was forgotten.
 
 ### D6: Authenticated DAST
 
 - **Context:** most routes need a logged-in user. Without a token, ZAP would only test the public ones.
 - **Decision:** ZAP attacks the API as a normal logged-in user, with the same plan locally and in CI. The steps are in [SCANS.md](SCANS.md#zap).
-- **Why:** the token is checked before the scan, so a failed login stops the job instead of giving a green scan that tested nothing.
+- **Why:** a scan without a valid token would be green while having tested nothing. A failed login therefore stops the job.
 - **Risk:** only what this user can reach is tested, see the [known limits](#5-known-limits-and-future-work).
 
 ### D7: Every scan reports, gate or not
@@ -200,6 +189,13 @@ Set them in Settings → Secrets and variables → Actions → Variables. A fork
 - **Why:** if a CD step fails, users of `latest` keep the previous verified image.
 - **Risk:** an image that failed the verification stays on GHCR under its commit SHA.
 
+### D11: Dependabot on the actions only
+
+- **Context:** Dependabot can also follow the pip packages and the Docker base image, with a PR for each update.
+- **Decision:** it only follows the actions, in one grouped PR a month, and never proposes a release younger than 14 days.
+- **Why:** few PRs to review, and no very fresh release, which could be compromised.
+- **Risk:** nothing announces a new version of a package or of the base image. Their known vulnerabilities still come out in the Trivy scans.
+
 ## 4. Required checks
 
 To list in the ruleset of `main` ([its other rules](../../CONTRIBUTING.md#6-protection-of-main)):
@@ -217,8 +213,6 @@ To list in the ruleset of `main` ([its other rules](../../CONTRIBUTING.md#6-prot
 | `Image tests / Image security tests`                           |
 | `DAST / DAST scan with ZAP`                                    |
 
-> **Status on 2026-12-22:** the list is still empty in the ruleset. A red check is visible on the PR but does not stop the merge yet: the reviewer does.
-
 The names come from the `name:` fields: `<job of sec_ci.yml> / <job of the called workflow>`. The ruleset only suggests a check once it has run in the repository.
 
 ## 5. Known limits and future work
@@ -230,5 +224,4 @@ The names come from the `name:` fields: `<job of sec_ci.yml> / <job of the calle
 | The DAST only knows the routes of the OpenAPI spec                                                             | Check in a report that every route was reached                                                             |
 | Nothing runs between two merges, so a new CVE goes unnoticed                                                   | Weekly scheduled run on `main`                                                                             |
 | A manual CD run on another branch publishes that branch and moves `latest` to it                               | Restrict the `tag` job to `main` and version tags                                                          |
-| Dependabot does not follow pip packages or the base image                                                      | Add the `pip` and `docker` ecosystems                                                                      |
 | ZAP and Gitleaks images are pulled on every run                                                                | Use `cached-image` for them                                                                                |

@@ -119,5 +119,5 @@ Enforced by GitHub (`protect-main` and `no-force-push` rulesets):
 | Merge method           | Merge commit only                                                  |
 | Deletion               | Forbidden                                                          |
 | Force push             | Forbidden, on every branch of the repository                       |
-| Branch up to date      | Must contain the latest `main`, once required checks are listed    |
-| Required checks        | List and status in [PIPELINE.md](docs/security/PIPELINE.md#4-required-checks) |
+| Branch up to date      | Must contain the latest `main`                                     |
+| Required checks        | List in [PIPELINE.md](docs/security/PIPELINE.md#4-required-checks) |

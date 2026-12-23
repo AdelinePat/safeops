@@ -43,7 +43,7 @@ The CI job follows the same steps, on the image it has just built.
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
 | 1. Start the app   | With `.security/docker-compose.dast.yml`: longer token, and rate limiter off, otherwise ZAP mostly gets 429 answers. Production and development keep it on |
 | 2. Create the user | `name1`, a normal user with a random password, then log in                                                                |
-| 3. Check the token | `GET /me` must answer 200, otherwise the scan stops instead of running unauthenticated                                    |
+| 3. Check the token | `GET /me` must answer 200, otherwise the scan stops ([why](PIPELINE.md#d6-authenticated-dast))                                    |
 | 4. Add a book      | So that ZAP has a private resource to attack                                                                              |
 | 5. Scan            | ZAP follows `.security/zap/plan.tmpl.yaml` and the OpenAPI spec. About 4 minutes, and nothing is printed in the middle     |
 | 6. Report          | Alerts found, and status codes of the app. Mostly 401 means the scan tested nothing                                       |
