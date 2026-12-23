@@ -1,6 +1,6 @@
 # Contributing
 
-We follow GitHub flow: `main` is the only long-lived branch, with no `develop` or release branch, and nobody pushes directly to it. Every change goes through a dedicated branch and a Pull Request reviewed by another team member. Everything (commits, PRs, docs) is written in English.
+We follow GitHub flow: `main` is the only long-lived branch, with no `develop` or release branch. What GitHub enforces on it: [Protection of main](#6-protection-of-main). Everything (commits, PRs, docs) is written in English.
 
 ## 1. Workflow
 
@@ -14,8 +14,8 @@ git push -u origin <prefix>/<short-description>
 
 1. On GitHub, open a Pull Request from `<prefix>/<short-description>` to `main`.
 2. Fill in the PR template.
-3. Another team member reviews and approves it. All checks must be green.
-4. The **author** merges, using a regular merge commit (no squash, no rebase).
+3. Wait for the review and for all checks to be green.
+4. The **author** merges.
 5. GitHub deletes the remote branch. Clean up locally, then start the next change from a fresh branch:
 
 ```bash
@@ -116,7 +116,7 @@ Enforced by GitHub (`protect-main` and `no-force-push` rulesets):
 | Direct push            | Forbidden, every change goes through a PR                          |
 | Approval               | 1, from someone other than the author                              |
 | Review comments        | All resolved before the merge                                      |
-| Merge method           | Merge commit only                                                  |
+| Merge method           | Merge commit only, no squash, no rebase                            |
 | Deletion               | Forbidden                                                          |
 | Force push             | Forbidden, on every branch of the repository                       |
 | Branch up to date      | Must contain the latest `main`                                     |
